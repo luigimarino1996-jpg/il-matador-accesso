@@ -230,3 +230,28 @@ test("/vai with VAI_SOLO_PAESE: Italy goes direct, other countries go to the lan
   assert.equal(italy.headers.get("location"), "https://t.me/+abc");
   delete process.env.VAI_SOLO_PAESE;
 });
+
+test("INGRESSO_DIRETTO=1: plain link for one person, join sends Subscribe", async () => {
+  process.env.INGRESSO_DIRETTO = "1";
+  try {
+    calls.length = 0;
+    await post("/api/join", { fbp: "fb.1.1.9" });
+    const invite = calls.find((c) => c.url.includes("createChatInviteLink")).body;
+    assert.equal(invite.creates_join_request, undefined);
+    assert.equal(invite.member_limit, 1);
+    const days = (invite.expire_date - Date.now() / 1000) / 86400;
+    assert.ok(days > 6.99 && days <= 7);
+
+    await hook(joinUpdate(42, invite.name));
+    const subs = metaCalls().filter((c) => c.body.data[0].event_name === "Subscribe");
+    assert.equal(subs.length, 1);
+    assert.equal(subs[0].body.data[0].user_data.fbp, "fb.1.1.9");
+
+    calls.length = 0;
+    const res = await handler(new Request("https://site.test/vai?fbclid=abc"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    assert.equal(res.status, 302);
+    assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.member_limit, 1);
+  } finally {
+    delete process.env.INGRESSO_DIRETTO;
+  }
+});

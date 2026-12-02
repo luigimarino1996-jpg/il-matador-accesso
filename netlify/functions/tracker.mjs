@@ -70,12 +70,7 @@ async function join(req, context) {
   const clickId = randomBytes(12).toString("hex");
   let invite;
   try {
-    invite = await tg("createChatInviteLink", {
-      chat_id: channel.id,
-      name: clickId,
-      creates_join_request: true,
-      expire_date: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
-    });
+    invite = await createInvite(channel, clickId);
   } catch (err) {
     console.error(err);
     return json({ error: "invite_failed" }, 502);
@@ -139,12 +134,7 @@ async function direct(req, context) {
   let invite;
   try {
     [invite] = await Promise.all([
-      tg("createChatInviteLink", {
-        chat_id: channel.id,
-        name: clickId,
-        creates_join_request: true,
-        expire_date: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
-      }),
+      createInvite(channel, clickId),
       db().setJSON(`click/${clickId}`, click),
     ]);
   } catch (err) {
@@ -202,6 +192,18 @@ async function rememberChannel(event) {
 }
 
 // Every decision is logged, so the Netlify function logs show why an event was or wasn't sent.
+// INGRESSO_DIRETTO=1: plain invite link ("Unisciti"), one person per link, no approval.
+// Otherwise: join request link, approved by the bot.
+function createInvite(channel, clickId) {
+  const direct = process.env.INGRESSO_DIRETTO === "1";
+  return tg("createChatInviteLink", {
+    chat_id: channel.id,
+    name: clickId,
+    expire_date: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
+    ...(direct ? { member_limit: 1 } : { creates_join_request: true }),
+  });
+}
+
 const log = (...parts) => console.log("[tracker]", ...parts);
 
 const isClickId = (name) => /^[0-9a-f]{24}$/.test(name ?? "");
