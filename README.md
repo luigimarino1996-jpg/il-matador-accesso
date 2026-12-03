@@ -28,6 +28,8 @@ riceve un evento `Subscribe` (Conversions API). Nient'altro.
 
 `https://SITO/vai` porta chiunque direttamente su Telegram con un link personale, senza pagina. Lead parte dal server al clic, Subscribe all'ingresso come sempre. Con `VAI_SOLO_PAESE=IT` solo chi è in Italia va diretto su Telegram, gli altri vedono la landing.
 
+`https://SITO/entra` fa lo stesso di `/vai` ma porta nel canale `ENTRA_CHANNEL_ID` (stesso bot, che deve essere amministratore anche lì). Serve per confrontare due canali: nei log ogni ingresso riporta se arriva da /vai o da /entra.
+
 `INGRESSO_DIRETTO=1` crea link d'invito normali (pulsante "Unisciti", nessuna approvazione), validi 7 giorni e per 1 sola persona. Il Subscribe parte quando la persona entra nel canale. Senza questa variabile i link restano con richiesta di accesso approvata dal bot.
 
 ## Test

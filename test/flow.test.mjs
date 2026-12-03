@@ -255,3 +255,35 @@ test("INGRESSO_DIRETTO=1: plain link for one person, join sends Subscribe", asyn
     delete process.env.INGRESSO_DIRETTO;
   }
 });
+
+test("/entra: invite in the second channel, join there sends Subscribe", async () => {
+  process.env.ENTRA_CHANNEL_ID = "-100777";
+  try {
+    calls.length = 0;
+    const res = await handler(new Request("https://site.test/entra?fbclid=zz"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get("location"), "https://t.me/+abc");
+    const invite = calls.find((c) => c.url.includes("createChatInviteLink")).body;
+    assert.equal(String(invite.chat_id), "-100777");
+    assert.equal(data.get(`click/${invite.name}`).route, "entra");
+
+    calls.length = 0;
+    await hook(joinUpdate(55, invite.name, -100777));
+    const subs = metaCalls().filter((c) => c.body.data[0].event_name === "Subscribe");
+    assert.equal(subs.length, 1);
+    assert.match(subs[0].body.data[0].user_data.fbc, /zz$/);
+
+    // /vai still uses the main channel
+    calls.length = 0;
+    await handler(new Request("https://site.test/vai"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.chat_id, -100123);
+  } finally {
+    delete process.env.ENTRA_CHANNEL_ID;
+  }
+});
+
+test("/entra without ENTRA_CHANNEL_ID goes to the landing", async () => {
+  const res = await handler(new Request("https://site.test/entra?a=1"), { ip: "1.2.3.4", geo: { country: { code: "IT" } } });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "https://site.test/?a=1");
+});

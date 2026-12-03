@@ -1,7 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes } from "node:crypto";
 
-export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai"] };
+export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra"] };
 
 const env = (key) => process.env[key] ?? "";
 const db = () => getStore({ name: "tracker", consistency: "strong" });
@@ -26,7 +26,8 @@ const json = (data, status = 200) =>
 export default async (req, context) => {
   const { pathname } = new URL(req.url);
   if (pathname === "/api/join") return join(req, context);
-  if (pathname === "/vai") return direct(req, context);
+  if (pathname === "/vai") return direct(req, context, "vai");
+  if (pathname === "/entra") return direct(req, context, "entra");
   // The Pixel ID is public by nature; the access token never leaves the server.
   if (pathname === "/api/config") {
     return json({
@@ -54,6 +55,12 @@ async function tg(method, payload = {}) {
 }
 
 // The channel is the first one where the bot is made admin (or TELEGRAM_CHANNEL_ID if set).
+async function isOurChannel(chatId) {
+  const channel = await getChannel();
+  const ids = [channel?.id, env("ENTRA_CHANNEL_ID")].filter(Boolean).map(String);
+  return ids.includes(String(chatId));
+}
+
 async function getChannel() {
   if (env("TELEGRAM_CHANNEL_ID")) return { id: env("TELEGRAM_CHANNEL_ID"), title: "" };
   return db().get("config/channel", { type: "json" });
@@ -104,7 +111,7 @@ async function join(req, context) {
 // invite link; the click event is sent from the server (no browser pixel on this route).
 // VAI_SOLO_PAESE (e.g. "IT" or "IT,SM"): only visitors from those countries go direct,
 // everyone else is sent to the landing ("/", query string kept).
-async function direct(req, context) {
+async function direct(req, context, route = "vai") {
   const url = new URL(req.url);
   const back = new URL("/" + url.search, req.url).toString();
   const redirect = (to) =>
@@ -116,7 +123,10 @@ async function direct(req, context) {
     if (!countries.includes(country)) return redirect(back);
   }
 
-  const channel = await getChannel();
+  // /entra: same flow, second channel (ENTRA_CHANNEL_ID), to compare channels.
+  const channel = route === "entra"
+    ? (env("ENTRA_CHANNEL_ID") ? { id: env("ENTRA_CHANNEL_ID"), title: "" } : null)
+    : await getChannel();
   if (!channel) return redirect(back);
 
   const fbclid = clean(url.searchParams.get("fbclid") ?? "", 500);
@@ -129,6 +139,7 @@ async function direct(req, context) {
     ip: context?.ip ?? "",
     ua: clean(req.headers.get("user-agent") ?? "", 500),
     direct: true,
+    route,
   };
 
   let invite;
@@ -144,7 +155,7 @@ async function direct(req, context) {
 
   const clickEvent = env("CLICK_EVENT_NAME");
   if (clickEvent) {
-    const sending = sendMetaEvent({ eventName: clickEvent, eventId: `click-${clickId}`, click, label: `link diretto ${clickId}` })
+    const sending = sendMetaEvent({ eventName: clickEvent, eventId: `click-${clickId}`, click, label: `link diretto /${route} ${clickId}` })
       .catch((err) => console.error(err));
     if (context?.waitUntil) context.waitUntil(sending);
     else await sending;
@@ -210,8 +221,7 @@ const isClickId = (name) => /^[0-9a-f]{24}$/.test(name ?? "");
 
 // Join request through a landing link: approve it and send the event. The link stays valid for 7 days.
 async function handleJoinRequest(event) {
-  const channel = await getChannel();
-  if (!channel || String(event.chat.id) !== String(channel.id)) return;
+  if (!(await isOurChannel(event.chat.id))) return;
 
   const clickId = event.invite_link?.name;
   const userId = event.from.id;
@@ -240,8 +250,7 @@ async function handleJoinRequest(event) {
 // Member updates: covers joins approved by someone else before our bot saw the request.
 // recordSubscribe drops the duplicate when the request was already handled above.
 async function handleJoin(event) {
-  const channel = await getChannel();
-  if (!channel || String(event.chat.id) !== String(channel.id)) return;
+  if (!(await isOurChannel(event.chat.id))) return;
 
   const wasOutside = ["left", "kicked"].includes(event.old_chat_member?.status);
   const isInside = ["member", "administrator", "creator"].includes(event.new_chat_member?.status);
@@ -270,6 +279,7 @@ async function recordSubscribe({ clickId, userId, eventTime }) {
     return;
   }
   await db().setJSON(sentKey, { ts: new Date().toISOString() });
+  log(`ingresso da /${click.route ?? "landing"} (utente ${userId}, link ${clickId})`);
   await sendSubscribe({ click, clickId, userId, eventTime });
 }
 
