@@ -107,15 +107,44 @@ async function join(req, context) {
   return json({ link: invite.invite_link });
 }
 
-// ── /vai ── direct link: no page, the visitor goes straight to Telegram with a personal
-// invite link; the click event is sent from the server (no browser pixel on this route).
+// ── /vai ── direct link: the visitor goes straight to Telegram with a personal invite link;
+// the click event is sent from the server (no browser pixel on this route).
 // VAI_SOLO_PAESE (e.g. "IT" or "IT,SM"): only visitors from those countries go direct,
 // everyone else is sent to the landing ("/", query string kept).
+//
+// GET answers with an empty page whose script POSTs back from the visitor's own phone.
+// Facebook and Instagram often preload ad links from Meta's servers (US addresses): deciding
+// on that request sent Italian visitors to the foreign page with no invite link. The preload
+// now only gets the empty page; the country is read on the phone's own request.
+const DIRECT_PAGE = `<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Telegram</title><style>html,body{margin:0;background:#fff}</style></head><body><script>
+(function(){var back="/"+location.search;
+fetch(location.pathname,{method:"POST",headers:{"content-type":"application/json"},
+body:JSON.stringify({url:location.href}),cache:"no-store"})
+.then(function(r){return r.json()}).then(function(d){location.replace(d&&d.to?d.to:back)})
+.catch(function(){location.replace(back)});})();
+</script></body></html>`;
+
+const isMetaBot = (ua) => /facebookexternalhit|meta-externalads|facebookcatalog|Facebot/i.test(ua);
+
 async function direct(req, context, route = "vai") {
-  const url = new URL(req.url);
+  if (req.method !== "POST") {
+    return new Response(DIRECT_PAGE, {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  const body = await req.json().catch(() => ({}));
+  // The page's own address (with fbclid and utm), only if it is on this site.
+  let url = new URL(req.url);
+  try {
+    const page = new URL(String(body.url ?? ""));
+    if (page.host === url.host && page.pathname === url.pathname) url = page;
+  } catch {}
   const back = new URL("/" + url.search, req.url).toString();
-  const redirect = (to) =>
-    new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store" } });
+  const redirect = (to) => json({ to });
+
+  if (isMetaBot(req.headers.get("user-agent") ?? "")) return redirect(back);
 
   const countries = env("VAI_SOLO_PAESE").toUpperCase().split(",").map((c) => c.trim()).filter(Boolean);
   if (countries.length) {
@@ -133,7 +162,7 @@ async function direct(req, context, route = "vai") {
   const clickId = randomBytes(12).toString("hex");
   const click = {
     ts: new Date().toISOString(),
-    url: clean(req.url, 1000),
+    url: clean(url.toString(), 1000),
     fbp: "",
     fbc: fbclid ? `fb.1.${Date.now()}.${fbclid}` : "",
     ip: context?.ip ?? "",

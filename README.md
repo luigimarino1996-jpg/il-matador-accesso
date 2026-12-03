@@ -26,7 +26,7 @@ riceve un evento `Subscribe` (Conversions API). Nient'altro.
 
 ## Link diretto per le inserzioni
 
-`https://SITO/vai` porta chiunque direttamente su Telegram con un link personale, senza pagina. Lead parte dal server al clic, Subscribe all'ingresso come sempre. Con `VAI_SOLO_PAESE=IT` solo chi è in Italia va diretto su Telegram, gli altri vedono la landing.
+`https://SITO/vai` porta chiunque direttamente su Telegram con un link personale. Risponde con una pagina vuota che chiede il link dal telefono della persona (Facebook e Instagram pre-caricano i link dai server di Meta, che risultano negli USA). Lead parte dal server al clic, Subscribe all'ingresso come sempre. Con `VAI_SOLO_PAESE=IT` solo chi è in Italia va diretto su Telegram, gli altri vedono la landing.
 
 `https://SITO/entra` fa lo stesso di `/vai` ma porta nel canale `ENTRA_CHANNEL_ID` (stesso bot, che deve essere amministratore anche lì). Con `ENTRA_RICHIESTA_ACCESSO=1` i link di /entra sono con richiesta di accesso (approvata dal bot) anche se `INGRESSO_DIRETTO=1`. Serve per confrontare due canali: nei log ogni ingresso riporta se arriva da /vai o da /entra.
 

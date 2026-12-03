@@ -44,6 +44,18 @@ const joinUpdate = (userId, name, chatId = -100123) => ({
   },
 });
 
+// The phone opens the empty page, whose script POSTs back; returns it like a redirect.
+const tap = async (href, ctx, ua = "UA") => {
+  const page = await handler(new Request(href, { headers: { "user-agent": ua } }), ctx);
+  assert.match(page.headers.get("content-type"), /text\/html/);
+  const res = await handler(new Request(href.split("?")[0], {
+    method: "POST", headers: { "content-type": "application/json", "user-agent": ua },
+    body: JSON.stringify({ url: href }),
+  }), ctx);
+  const { to } = await res.json();
+  return { status: 302, headers: { get: (k) => (k === "location" ? to : null) } };
+};
+
 test("setup before the bot is in the channel asks to add it", async () => {
   const res = await handler(new Request("https://site.test/api/setup"));
   const out = await res.json();
@@ -204,7 +216,7 @@ test("EXTRA_PIXEL_ID + EXTRA_ACCESS_TOKEN: server events go to both pixels with 
 test("/vai: direct link redirects to a personal invite and tracks the ad click", async () => {
   process.env.CLICK_EVENT_NAME = "Lead";
   calls.length = 0;
-  const res = await handler(new Request("https://site.test/vai?fbclid=AbC123", { headers: { "user-agent": "UA" } }), { ip: "5.6.7.8" });
+  const res = await tap("https://site.test/vai?fbclid=AbC123", { ip: "5.6.7.8" });
   delete process.env.CLICK_EVENT_NAME;
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "https://t.me/+abc");
@@ -222,11 +234,11 @@ test("/vai: direct link redirects to a personal invite and tracks the ad click",
 test("/vai with VAI_SOLO_PAESE: Italy goes direct, other countries go to the landing", async () => {
   process.env.VAI_SOLO_PAESE = "IT";
   calls.length = 0;
-  const abroad = await handler(new Request("https://site.test/vai?fbclid=X1&utm_source=fb"), { ip: "1.1.1.1", geo: { country: { code: "AE" } } });
+  const abroad = await tap("https://site.test/vai?fbclid=X1&utm_source=fb", { ip: "1.1.1.1", geo: { country: { code: "AE" } } });
   assert.equal(abroad.status, 302);
   assert.equal(abroad.headers.get("location"), "https://site.test/?fbclid=X1&utm_source=fb");
   assert.equal(calls.length, 0);
-  const italy = await handler(new Request("https://site.test/vai?fbclid=X2"), { ip: "2.2.2.2", geo: { country: { code: "IT" } } });
+  const italy = await tap("https://site.test/vai?fbclid=X2", { ip: "2.2.2.2", geo: { country: { code: "IT" } } });
   assert.equal(italy.headers.get("location"), "https://t.me/+abc");
   delete process.env.VAI_SOLO_PAESE;
 });
@@ -248,7 +260,7 @@ test("INGRESSO_DIRETTO=1: plain link for one person, join sends Subscribe", asyn
     assert.equal(subs[0].body.data[0].user_data.fbp, "fb.1.1.9");
 
     calls.length = 0;
-    const res = await handler(new Request("https://site.test/vai?fbclid=abc"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    const res = await tap("https://site.test/vai?fbclid=abc", { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
     assert.equal(res.status, 302);
     assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.member_limit, 1);
   } finally {
@@ -260,7 +272,7 @@ test("/entra: invite in the second channel, join there sends Subscribe", async (
   process.env.ENTRA_CHANNEL_ID = "-100777";
   try {
     calls.length = 0;
-    const res = await handler(new Request("https://site.test/entra?fbclid=zz"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    const res = await tap("https://site.test/entra?fbclid=zz", { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
     assert.equal(res.status, 302);
     assert.equal(res.headers.get("location"), "https://t.me/+abc");
     const invite = calls.find((c) => c.url.includes("createChatInviteLink")).body;
@@ -275,7 +287,7 @@ test("/entra: invite in the second channel, join there sends Subscribe", async (
 
     // /vai still uses the main channel
     calls.length = 0;
-    await handler(new Request("https://site.test/vai"), { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    await tap("https://site.test/vai", { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
     assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.chat_id, -100123);
   } finally {
     delete process.env.ENTRA_CHANNEL_ID;
@@ -283,7 +295,7 @@ test("/entra: invite in the second channel, join there sends Subscribe", async (
 });
 
 test("/entra without ENTRA_CHANNEL_ID goes to the landing", async () => {
-  const res = await handler(new Request("https://site.test/entra?a=1"), { ip: "1.2.3.4", geo: { country: { code: "IT" } } });
+  const res = await tap("https://site.test/entra?a=1", { ip: "1.2.3.4", geo: { country: { code: "IT" } } });
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "https://site.test/?a=1");
 });
@@ -293,7 +305,7 @@ test("ENTRA_RICHIESTA_ACCESSO=1: /entra uses join requests approved by the bot, 
   try {
     const ctx = { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} };
     calls.length = 0;
-    await handler(new Request("https://site.test/entra"), ctx);
+    await tap("https://site.test/entra", ctx);
     const entra = calls.find((c) => c.url.includes("createChatInviteLink")).body;
     assert.equal(entra.creates_join_request, true);
     assert.equal(entra.member_limit, undefined);
@@ -304,9 +316,21 @@ test("ENTRA_RICHIESTA_ACCESSO=1: /entra uses join requests approved by the bot, 
     assert.equal(metaCalls().filter((c) => c.body.data[0].event_name === "Subscribe").length, 1);
 
     calls.length = 0;
-    await handler(new Request("https://site.test/vai"), ctx);
+    await tap("https://site.test/vai", ctx);
     assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.member_limit, 1);
   } finally {
     for (const k of ["ENTRA_CHANNEL_ID", "INGRESSO_DIRETTO", "ENTRA_RICHIESTA_ACCESSO"]) delete process.env[k];
   }
+});
+
+test("direct links: the preload gets only the page, Meta bots get no invite link", async () => {
+  calls.length = 0;
+  const page = await handler(new Request("https://site.test/vai?fbclid=pre"), { ip: "2a03:2880::1", geo: { country: { code: "US" } } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /fetch\(location\.pathname/);
+  assert.equal(calls.length, 0);
+
+  const bot = await tap("https://site.test/vai?x=1", { ip: "1.2.3.4", geo: { country: { code: "IT" } } }, "facebookexternalhit/1.1");
+  assert.equal(bot.headers.get("location"), "https://site.test/?x=1");
+  assert.equal(calls.filter((c) => c.url.includes("createChatInviteLink")).length, 0);
 });
