@@ -145,7 +145,7 @@ async function direct(req, context, route = "vai") {
   let invite;
   try {
     [invite] = await Promise.all([
-      createInvite(channel, clickId),
+      createInvite(channel, clickId, route),
       db().setJSON(`click/${clickId}`, click),
     ]);
   } catch (err) {
@@ -205,8 +205,10 @@ async function rememberChannel(event) {
 // Every decision is logged, so the Netlify function logs show why an event was or wasn't sent.
 // INGRESSO_DIRETTO=1: plain invite link ("Unisciti"), one person per link, no approval.
 // Otherwise: join request link, approved by the bot.
-function createInvite(channel, clickId) {
-  const direct = process.env.INGRESSO_DIRETTO === "1";
+// ENTRA_RICHIESTA_ACCESSO=1: /entra always uses join requests, whatever INGRESSO_DIRETTO says.
+function createInvite(channel, clickId, route) {
+  const direct = process.env.INGRESSO_DIRETTO === "1" &&
+    !(route === "entra" && process.env.ENTRA_RICHIESTA_ACCESSO === "1");
   return tg("createChatInviteLink", {
     chat_id: channel.id,
     name: clickId,

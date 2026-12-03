@@ -287,3 +287,26 @@ test("/entra without ENTRA_CHANNEL_ID goes to the landing", async () => {
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "https://site.test/?a=1");
 });
+
+test("ENTRA_RICHIESTA_ACCESSO=1: /entra uses join requests approved by the bot, /vai stays direct", async () => {
+  Object.assign(process.env, { ENTRA_CHANNEL_ID: "-100777", INGRESSO_DIRETTO: "1", ENTRA_RICHIESTA_ACCESSO: "1" });
+  try {
+    const ctx = { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} };
+    calls.length = 0;
+    await handler(new Request("https://site.test/entra"), ctx);
+    const entra = calls.find((c) => c.url.includes("createChatInviteLink")).body;
+    assert.equal(entra.creates_join_request, true);
+    assert.equal(entra.member_limit, undefined);
+
+    calls.length = 0;
+    await hook({ chat_join_request: { chat: { id: -100777, type: "channel" }, from: { id: 66 }, date: 1794000000, invite_link: { name: entra.name } } });
+    assert.ok(calls.some((c) => c.url.includes("approveChatJoinRequest") && c.body.chat_id === -100777));
+    assert.equal(metaCalls().filter((c) => c.body.data[0].event_name === "Subscribe").length, 1);
+
+    calls.length = 0;
+    await handler(new Request("https://site.test/vai"), ctx);
+    assert.equal(calls.find((c) => c.url.includes("createChatInviteLink")).body.member_limit, 1);
+  } finally {
+    for (const k of ["ENTRA_CHANNEL_ID", "INGRESSO_DIRETTO", "ENTRA_RICHIESTA_ACCESSO"]) delete process.env[k];
+  }
+});
