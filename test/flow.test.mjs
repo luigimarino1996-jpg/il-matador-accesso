@@ -8,6 +8,7 @@ mock.module("@netlify/blobs", {
     getStore: () => ({
       setJSON: async (key, value) => void data.set(key, structuredClone(value)),
       get: async (key) => data.get(key) ?? null,
+      list: async ({ prefix = "" } = {}) => ({ blobs: [...data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
     }),
   },
 });
@@ -333,4 +334,51 @@ test("direct links: the preload gets only the page, Meta bots get no invite link
   const bot = await tap("https://site.test/vai?x=1", { ip: "1.2.3.4", geo: { country: { code: "IT" } } }, "facebookexternalhit/1.1");
   assert.equal(bot.headers.get("location"), "https://site.test/?x=1");
   assert.equal(calls.filter((c) => c.url.includes("createChatInviteLink")).length, 0);
+});
+
+test("/scegli: Italy gets the question; Sì → Telegram link + Lead, join counted; No → WhatsApp + Lead; /risposte shows it", async () => {
+  Object.assign(process.env, { VAI_SOLO_PAESE: "IT", WHATSAPP_URL: "https://wa.me/message/TEST", CLICK_EVENT_NAME: "Lead" });
+  try {
+    const api = (body, ctx, ua = "UA") => handler(new Request("https://site.test/api/scegli", {
+      method: "POST", headers: { "content-type": "application/json", "user-agent": ua }, body: JSON.stringify(body),
+    }), { ip: "9.9.9.9", waitUntil: () => {}, ...ctx }).then((r) => r.json());
+    const it = { geo: { country: { code: "IT" } } };
+    const page = "https://site.test/scegli?fbclid=FB1&utm_source=fb";
+
+    // abroad and Meta bots: straight to the landing, no visit saved
+    assert.deepEqual(await api({ azione: "apri", url: page }, { geo: { country: { code: "US" } } }), { to: "https://site.test/?fbclid=FB1&utm_source=fb" });
+    assert.ok((await api({ azione: "apri", url: page }, it, "facebookexternalhit/1.1")).to);
+
+    calls.length = 0;
+    const a = await api({ azione: "apri", url: page }, it);
+    assert.match(a.id, /^\d{4}-\d{2}-\d{2}\/[0-9a-f]{24}$/);
+    const si = await api({ azione: "si", id: a.id }, it);
+    assert.equal(si.to, "https://t.me/+abc");
+    const invite = calls.find((c) => c.url.includes("createChatInviteLink")).body;
+    assert.equal(invite.chat_id, -100123);
+    const lead = metaCalls().find((c) => c.body.data[0].event_name === "Lead").body.data[0];
+    assert.match(lead.user_data.fbc, /FB1$/);
+
+    await hook(joinUpdate(77, invite.name));
+    assert.equal(data.get(`scegli/${a.id}`).entrato, true);
+    assert.equal(metaCalls().filter((c) => c.body.data[0].event_name === "Subscribe").length, 1);
+
+    calls.length = 0;
+    const b = await api({ azione: "apri", url: page }, it);
+    assert.deepEqual(await api({ azione: "no", id: b.id }, it), { to: "https://wa.me/message/TEST" });
+    assert.equal(metaCalls().filter((c) => c.body.data[0].event_name === "Lead").length, 1);
+    await api({ azione: "apri", url: page }, it); // opened, no answer
+
+    // forged ids are refused
+    assert.ok((await api({ azione: "si", id: "../../config/channel" }, it)).to);
+
+    const { createHash: h } = await import("node:crypto");
+    const k = h("sha256").update("risposte:TOKEN").digest("hex").slice(0, 16);
+    assert.equal((await handler(new Request("https://site.test/risposte?k=wrong"))).status, 404);
+    const html = await (await handler(new Request(`https://site.test/risposte?k=${k}`))).text();
+    // Totale row: 3 opened, 1 Sì, 1 entered, 1 No, 1 no answer
+    assert.match(html, /<tr class="tot"><td>Totale<\/td><td>3<\/td><td>1<small>33%<\/small><\/td><td>1<small>100%<\/small><\/td><td>1<small>33%<\/small><\/td><td>1<small>33%<\/small><\/td><\/tr>/);
+  } finally {
+    for (const key of ["VAI_SOLO_PAESE", "WHATSAPP_URL", "CLICK_EVENT_NAME"]) delete process.env[key];
+  }
 });

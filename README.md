@@ -53,3 +53,11 @@ Toglila quando hai finito.
 - `LANDING` sceglie la landing del progetto tra i file in `landings/` (predefinita `classica`, es. `dynamo`).
 - Variabili facoltative: `TELEGRAM_CHANNEL_ID` (per forzare un canale preciso),
   `META_API_VERSION` (predefinita `v24.0`).
+
+## Pagina "Hai Telegram?" (/scegli)
+
+`https://SITO/scegli` chiede "Hai Telegram?". La pagina resta nascosta finché il telefono non conferma il paese (come /vai): estero e bot di Meta vanno sulla landing.
+- **Sì** → link personale nel canale principale (come /vai), Lead al tocco, Subscribe all'ingresso.
+- **No** → `WHATSAPP_URL`, Lead al tocco.
+
+Le risposte si vedono su `https://SITO/risposte?k=CHIAVE` (la chiave sono i primi 16 caratteri dello sha256 di `risposte:` + token del bot).

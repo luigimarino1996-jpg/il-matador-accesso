@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0b0d">
+<title>Il Matador – Accesso gratuito</title>
+<style>
+  :root{
+    --bg:#0a0b0d;--card:#14171c;--line:#252a32;--text:#f4f5f7;--muted:#9aa1ab;
+    --gold:#e8b84a;--gold2:#f6d27a;--tg:#2aabee;--tg2:#1c8fd1;--wa:#25d366;--wa2:#1aa851;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--text);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  .glow{position:fixed;inset:-30% -30% auto -30%;height:70vh;pointer-events:none;
+    background:radial-gradient(closest-side,rgba(232,184,74,.20),transparent 70%);filter:blur(10px)}
+  main{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;
+    padding:32px 22px calc(28px + env(safe-area-inset-bottom));max-width:440px;margin:0 auto}
+  .brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;margin-bottom:34px}
+  .avatar{width:88px;height:88px;border-radius:50%;object-fit:cover;
+    box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--gold),0 12px 40px rgba(232,184,74,.25)}
+  .name{font-size:15px;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+  .name b{color:var(--text)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--gold);
+    background:rgba(232,184,74,.1);border:1px solid rgba(232,184,74,.25);padding:6px 12px;border-radius:99px}
+  .pill i{width:6px;height:6px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  h1{font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.02em;text-align:center;margin-bottom:10px}
+  .sub{font-size:15px;color:var(--muted);text-align:center;line-height:1.5;margin-bottom:30px}
+  .choices{display:flex;flex-direction:column;gap:14px}
+  .btn{appearance:none;border:0;cursor:pointer;width:100%;display:flex;align-items:center;gap:14px;
+    padding:16px 18px;border-radius:18px;color:#fff;text-align:left;font:inherit;
+    transition:transform .12s ease,filter .12s ease;-webkit-tap-highlight-color:transparent}
+  .btn:active{transform:scale(.98);filter:brightness(.95)}
+  .btn .ico{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.18)}
+  .btn .ico svg{width:26px;height:26px;fill:#fff}
+  .btn .t{display:flex;flex-direction:column;gap:2px;flex:1}
+  .btn .t b{font-size:18px;font-weight:800}
+  .btn .t span{font-size:13px;opacity:.85}
+  .btn .arr{opacity:.8;font-size:22px}
+  .yes{background:linear-gradient(135deg,var(--tg),var(--tg2));box-shadow:0 10px 30px rgba(42,171,238,.25)}
+  .no{background:linear-gradient(135deg,#ff5d5d,#e23b3b);box-shadow:0 10px 30px rgba(255,93,93,.25)}
+  .trust{display:flex;justify-content:center;gap:18px;margin-top:26px;font-size:12.5px;color:var(--muted)}
+  .trust span{display:flex;align-items:center;gap:6px}
+  .trust svg{width:14px;height:14px;fill:var(--gold)}
+  .btn[disabled]{opacity:.7;pointer-events:none}
+  /* hidden until the phone's own check answers: bots and visitors abroad never see the question */
+  #m{opacity:0;transition:opacity .25s ease}
+  #m.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main id="m">
+  <div class="brand">
+    <img class="avatar" src="/img/luigi.jpg" alt="Luigi Marino" width="88" height="88">
+    <div class="name"><b>Il Matador</b> · Luigi Marino</div>
+    <div class="pill"><i></i>Accesso gratuito</div>
+  </div>
+
+  <h1>Hai Telegram?</h1>
+  <p class="sub">Rispondi e accedi subito<br>ai contenuti gratuiti.</p>
+
+  <div class="choices">
+    <button class="btn yes" data-scelta="si" type="button">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.9 4.3 18.7 19.4c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1-1 .2-1.5L20.6 2.8c.9-.3 1.6.2 1.3 1.5z"/></svg></span>
+      <span class="t"><b>Sì</b><span>Ho Telegram</span></span>
+      <span class="arr">›</span>
+    </button>
+    <button class="btn no" data-scelta="no" type="button">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.7a1 1 0 0 0-1.4 0L12 10.6 7.1 5.7a1 1 0 0 0-1.4 1.4l4.9 4.9-4.9 4.9a1 1 0 1 0 1.4 1.4l4.9-4.9 4.9 4.9a1 1 0 0 0 1.4-1.4L13.4 12l4.9-4.9a1 1 0 0 0 0-1.4z"/></svg></span>
+      <span class="t"><b>No</b><span>Non ho Telegram</span></span>
+      <span class="arr">›</span>
+    </button>
+  </div>
+
+  <div class="trust">
+    <span><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/></svg>100% gratis</span>
+    <span><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Accesso immediato</span>
+  </div>
+</main>
+<script>
+(function(){
+  var back="/"+location.search, id=null, busy=false, m=document.getElementById("m");
+  function post(d){
+    return fetch("/api/scegli",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(d),cache:"no-store"})
+      .then(function(r){return r.json()});
+  }
+  post({azione:"apri",url:location.href}).then(function(d){
+    if(d&&d.id){id=d.id;m.className="on"}else{location.replace(d&&d.to?d.to:back)}
+  }).catch(function(){location.replace(back)});
+  var btns=document.querySelectorAll("[data-scelta]");
+  for(var i=0;i<btns.length;i++)btns[i].addEventListener("click",function(){
+    if(busy||!id)return; busy=true;
+    for(var j=0;j<btns.length;j++)btns[j].disabled=true;
+    post({azione:this.getAttribute("data-scelta"),id:id,url:location.href}).then(function(d){
+      location.href=d&&d.to?d.to:back;
+    }).catch(function(){location.href=back}).then(function(){
+      setTimeout(function(){busy=false;for(var j=0;j<btns.length;j++)btns[j].disabled=false},1500);
+    });
+  });
+})();
+</script>
+</body>
+</html>

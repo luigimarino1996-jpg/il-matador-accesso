@@ -1,7 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes } from "node:crypto";
 
-export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra"] };
+export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra", "/api/scegli", "/risposte"] };
 
 const env = (key) => process.env[key] ?? "";
 const db = () => getStore({ name: "tracker", consistency: "strong" });
@@ -39,6 +39,8 @@ export default async (req, context) => {
     });
   }
   if (pathname === "/api/telegram") return telegram(req);
+  if (pathname === "/api/scegli") return scegli(req, context);
+  if (pathname === "/risposte") return risposte(req);
   if (pathname === "/api/setup") return setup(req);
   return json({ error: "not_found" }, 404);
 };
@@ -311,6 +313,7 @@ async function recordSubscribe({ clickId, userId, eventTime }) {
   }
   await db().setJSON(sentKey, { ts: new Date().toISOString() });
   log(`ingresso da /${click.route ?? "landing"} (utente ${userId}, link ${clickId})`);
+  if (click.visit) await markVisit(click.visit, { entrato: true }).catch((err) => console.error(err));
   await sendSubscribe({ click, clickId, userId, eventTime });
 }
 
@@ -400,4 +403,134 @@ async function setup(req) {
   } catch (err) {
     return json({ ok: false, problema: err.message }, 500);
   }
+}
+
+// ── /scegli ── "Hai Telegram?" page (public/scegli.html, static). Its script talks to /api/scegli:
+//   apri → country/bot check from the phone; Italy gets a visit id, everyone else the landing
+//   si   → personal invite to the main channel (like /vai), Lead sent
+//   no   → WHATSAPP_URL, Lead sent
+// Every visit is saved under scegli/<day>/<id>; /risposte?k=… shows the totals per day.
+const romeDay = (date = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+const risposteKey = () => sha256(`risposte:${env("TELEGRAM_BOT_TOKEN")}`).slice(0, 16);
+const isVisitRef = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}\/[0-9a-f]{24}$/.test(v);
+
+async function markVisit(ref, changes) {
+  const key = `scegli/${ref}`;
+  const visit = await db().get(key, { type: "json" });
+  if (!visit) return null;
+  const updated = { ...visit, ...changes };
+  await db().setJSON(key, updated);
+  return updated;
+}
+
+async function scegli(req, context) {
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const body = await req.json().catch(() => ({}));
+  const site = new URL(req.url);
+  const backFor = (pageUrl) => {
+    try {
+      const page = new URL(String(pageUrl ?? ""));
+      if (page.host === site.host) return new URL("/" + page.search, req.url).toString();
+    } catch {}
+    return new URL("/", req.url).toString();
+  };
+
+  if (body.azione === "apri") {
+    const back = backFor(body.url);
+    if (isMetaBot(req.headers.get("user-agent") ?? "")) return json({ to: back });
+    const countries = env("VAI_SOLO_PAESE").toUpperCase().split(",").map((c) => c.trim()).filter(Boolean);
+    const country = (context?.geo?.country?.code ?? "").toUpperCase();
+    if (countries.length && !countries.includes(country)) return json({ to: back });
+
+    let pageUrl = "";
+    try { pageUrl = new URL(String(body.url)).host === site.host ? String(body.url) : ""; } catch {}
+    const fbclid = pageUrl ? clean(new URL(pageUrl).searchParams.get("fbclid") ?? "", 500) : "";
+    const ref = `${romeDay()}/${randomBytes(12).toString("hex")}`;
+    await db().setJSON(`scegli/${ref}`, {
+      ts: new Date().toISOString(),
+      url: clean(pageUrl, 1000),
+      fbc: fbclid ? `fb.1.${Date.now()}.${fbclid}` : "",
+      fbp: clean(body.fbp ?? "", 200),
+      ip: context?.ip ?? "",
+      ua: clean(req.headers.get("user-agent") ?? "", 500),
+      paese: country,
+      risposta: null,
+    });
+    return json({ id: ref });
+  }
+
+  if (body.azione !== "si" && body.azione !== "no") return json({ error: "azione" }, 400);
+  if (!isVisitRef(body.id)) return json({ to: backFor(body.url) });
+  const visit = await db().get(`scegli/${body.id}`, { type: "json" });
+  if (!visit) return json({ to: backFor(body.url) });
+  const back = backFor(visit.url);
+  const leadName = env("CLICK_EVENT_NAME") || "Lead";
+  const send = (promise) => {
+    const sending = promise.catch((err) => console.error(err));
+    if (context?.waitUntil) context.waitUntil(sending);
+    return sending;
+  };
+
+  if (body.azione === "no") {
+    const to = env("WHATSAPP_URL");
+    await markVisit(body.id, { risposta: "no", rispostaTs: new Date().toISOString() });
+    log(`scegli: risposta NO (${body.id})`);
+    const sending = send(sendMetaEvent({ eventName: leadName, eventId: `no-${body.id.split("/")[1]}`, click: visit, label: `scegli NO ${body.id}` }));
+    if (!context?.waitUntil) await sending;
+    return json({ to: to || back });
+  }
+
+  const channel = await getChannel();
+  if (!channel) return json({ to: back });
+  const clickId = randomBytes(12).toString("hex");
+  const click = { ts: new Date().toISOString(), url: visit.url, fbp: visit.fbp, fbc: visit.fbc, ip: visit.ip, ua: visit.ua, direct: true, route: "scegli", visit: body.id };
+  let invite;
+  try {
+    [invite] = await Promise.all([createInvite(channel, clickId, "scegli"), db().setJSON(`click/${clickId}`, click)]);
+  } catch (err) {
+    console.error(err);
+    return json({ to: back });
+  }
+  await markVisit(body.id, { risposta: "si", rispostaTs: new Date().toISOString(), clickId });
+  log(`scegli: risposta SÌ (${body.id}, link ${clickId})`);
+  const sending = send(sendMetaEvent({ eventName: leadName, eventId: `click-${clickId}`, click, label: `scegli SÌ ${clickId}` }));
+  if (!context?.waitUntil) await sending;
+  return json({ to: invite.invite_link });
+}
+
+// ── /risposte?k=… ── private page with the answers per day (key derived from the bot token).
+async function risposte(req) {
+  const url = new URL(req.url);
+  if (url.searchParams.get("k") !== risposteKey()) return new Response("Not found", { status: 404 });
+  const { blobs } = await db().list({ prefix: "scegli/" });
+  const days = new Map();
+  for (const { key } of blobs) {
+    const visit = await db().get(key, { type: "json" });
+    if (!visit) continue;
+    const day = key.split("/")[1];
+    const d = days.get(day) ?? { aperture: 0, si: 0, no: 0, entrati: 0 };
+    d.aperture++;
+    if (visit.risposta === "si") d.si++;
+    if (visit.risposta === "no") d.no++;
+    if (visit.entrato) d.entrati++;
+    days.set(day, d);
+  }
+  const rows = [...days.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const tot = rows.reduce((t, [, d]) => ({ aperture: t.aperture + d.aperture, si: t.si + d.si, no: t.no + d.no, entrati: t.entrati + d.entrati }), { aperture: 0, si: 0, no: 0, entrati: 0 });
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+  const fmtDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
+  const row = (label, d, cls = "") => `<tr class="${cls}"><td>${label}</td><td>${d.aperture}</td><td>${d.si}<small>${pct(d.si, d.aperture)}</small></td><td>${d.entrati}<small>${pct(d.entrati, d.si)}</small></td><td>${d.no}<small>${pct(d.no, d.aperture)}</small></td><td>${d.aperture - d.si - d.no}<small>${pct(d.aperture - d.si - d.no, d.aperture)}</small></td></tr>`;
+  const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Risposte – Hai Telegram?</title>
+<style>body{margin:0;background:#0a0b0d;color:#f4f5f7;font-family:Inter,system-ui,-apple-system,sans-serif;padding:22px 14px}
+h1{font-size:22px;margin:0 0 4px}p{color:#9aa1ab;font-size:13px;margin:0 0 18px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:520px;font-size:14px}
+th,td{padding:10px 8px;text-align:right;border-bottom:1px solid #23272e;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+th{color:#9aa1ab;font-weight:600;font-size:12px}small{display:block;color:#9aa1ab;font-size:11px}
+tr.tot td{font-weight:800;color:#e8b84a;border-bottom:2px solid #e8b84a}</style></head><body>
+<h1>Hai Telegram? – risposte</h1><p>Solo visitatori dall'Italia. "Entrati" = tra chi ha risposto Sì, quanti sono entrati nel canale. Aggiorna la pagina per i dati nuovi.</p>
+<div class="wrap"><table><tr><th>Giorno</th><th>Aperture</th><th>Sì</th><th>Entrati</th><th>No → WhatsApp</th><th>Nessuna risposta</th></tr>
+${rows.length ? row("Totale", tot, "tot") + rows.map(([day, d]) => row(fmtDay(day), d)).join("") : '<tr><td colspan="6">Ancora nessuna visita.</td></tr>'}
+</table></div></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
