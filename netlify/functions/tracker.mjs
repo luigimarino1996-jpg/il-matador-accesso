@@ -503,6 +503,13 @@ async function scegli(req, context) {
 async function risposte(req) {
   const url = new URL(req.url);
   if (url.searchParams.get("k") !== risposteKey()) return new Response("Not found", { status: 404 });
+  if (req.method === "POST") {
+    // "Azzera": deletes every saved answer (e.g. after own tests), then back to the page.
+    const { blobs: all } = await db().list({ prefix: "scegli/" });
+    await Promise.all(all.map(({ key }) => db().delete(key)));
+    log(`risposte azzerate (${all.length})`);
+    return new Response(null, { status: 303, headers: { location: url.pathname + url.search, "cache-control": "no-store" } });
+  }
   const { blobs } = await db().list({ prefix: "scegli/" });
   const days = new Map();
   for (const { key } of blobs) {
@@ -527,10 +534,13 @@ h1{font-size:22px;margin:0 0 4px}p{color:#9aa1ab;font-size:13px;margin:0 0 18px}
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:520px;font-size:14px}
 th,td{padding:10px 8px;text-align:right;border-bottom:1px solid #23272e;white-space:nowrap}th:first-child,td:first-child{text-align:left}
 th{color:#9aa1ab;font-weight:600;font-size:12px}small{display:block;color:#9aa1ab;font-size:11px}
-tr.tot td{font-weight:800;color:#e8b84a;border-bottom:2px solid #e8b84a}</style></head><body>
+tr.tot td{font-weight:800;color:#e8b84a;border-bottom:2px solid #e8b84a}
+form{margin-top:28px}button{background:transparent;color:#ff5d5d;border:1px solid #ff5d5d;border-radius:12px;padding:10px 16px;font:inherit;font-size:14px}</style></head><body>
 <h1>Hai Telegram? – risposte</h1><p>Solo visitatori dall'Italia. "Entrati" = tra chi ha risposto Sì, quanti sono entrati nel canale. Aggiorna la pagina per i dati nuovi.</p>
 <div class="wrap"><table><tr><th>Giorno</th><th>Aperture</th><th>Sì</th><th>Entrati</th><th>No → WhatsApp</th><th>Nessuna risposta</th></tr>
 ${rows.length ? row("Totale", tot, "tot") + rows.map(([day, d]) => row(fmtDay(day), d)).join("") : '<tr><td colspan="6">Ancora nessuna visita.</td></tr>'}
-</table></div></body></html>`;
+</table></div>
+<form method="post" onsubmit="return confirm('Cancellare tutte le risposte salvate? Non si possono recuperare.')"><button type="submit">Azzera tutte le risposte</button></form>
+</body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }

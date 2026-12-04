@@ -8,6 +8,7 @@ mock.module("@netlify/blobs", {
     getStore: () => ({
       setJSON: async (key, value) => void data.set(key, structuredClone(value)),
       get: async (key) => data.get(key) ?? null,
+      delete: async (key) => void data.delete(key),
       list: async ({ prefix = "" } = {}) => ({ blobs: [...data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
     }),
   },
@@ -378,6 +379,12 @@ test("/scegli: Italy gets the question; Sì → Telegram link + Lead, join count
     const html = await (await handler(new Request(`https://site.test/risposte?k=${k}`))).text();
     // Totale row: 3 opened, 1 Sì, 1 entered, 1 No, 1 no answer
     assert.match(html, /<tr class="tot"><td>Totale<\/td><td>3<\/td><td>1<small>33%<\/small><\/td><td>1<small>100%<\/small><\/td><td>1<small>33%<\/small><\/td><td>1<small>33%<\/small><\/td><\/tr>/);
+
+    const reset = await handler(new Request(`https://site.test/risposte?k=${k}`, { method: "POST" }));
+    assert.equal(reset.status, 303);
+    assert.equal([...data.keys()].filter((key) => key.startsWith("scegli/")).length, 0);
+    assert.equal((await handler(new Request("https://site.test/risposte?k=wrong", { method: "POST" }))).status, 404);
+    assert.match(await (await handler(new Request(`https://site.test/risposte?k=${k}`))).text(), /Ancora nessuna visita/);
   } finally {
     for (const key of ["VAI_SOLO_PAESE", "WHATSAPP_URL", "CLICK_EVENT_NAME"]) delete process.env[key];
   }
