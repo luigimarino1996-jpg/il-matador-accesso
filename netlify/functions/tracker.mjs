@@ -1,7 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes } from "node:crypto";
 
-export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra", "/api/scegli", "/risposte"] };
+export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra", "/api/scegli", "/risposte", "/apri"] };
 
 const env = (key) => process.env[key] ?? "";
 const db = () => getStore({ name: "tracker", consistency: "strong" });
@@ -49,6 +49,7 @@ export default async (req, context) => {
     });
   }
   if (pathname === "/api/telegram") return telegram(req);
+  if (pathname === "/apri") return apri(req, context);
   if (pathname === "/api/scegli") return scegli(req, context);
   if (pathname === "/risposte") return risposte(req);
   if (pathname === "/api/setup") return setup(req);
@@ -82,9 +83,32 @@ async function getChannel() {
 async function join(req, context) {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const body = await req.json().catch(() => ({}));
+  const result = await createJoin(req, context, body);
+  return result.link ? json({ link: result.link }) : json({ error: result.error }, result.status);
+}
 
+// ── /apri ── opened by the landing button in the NEW page: it creates the personal link here and
+// goes straight to Telegram. The landing page itself does nothing after the tap, so it does not
+// matter if Safari on iPhone pauses it when the new page comes to the front.
+async function apri(req, context) {
+  const url = new URL(req.url);
+  const q = url.searchParams;
+  let back = new URL("/", req.url).toString();
+  try {
+    const page = new URL(q.get("u") ?? "");
+    if (page.host === url.host) back = page.toString();
+  } catch {}
+  const go = (to) => new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store" } });
+  if (isMetaBot(req.headers.get("user-agent") ?? "")) return go(back);
+  const result = await createJoin(req, context, {
+    url: q.get("u") ?? "", fbp: q.get("fbp") ?? "", fbc: q.get("fbc") ?? "", event_id: q.get("e") ?? "",
+  });
+  return go(result.link ?? back);
+}
+
+async function createJoin(req, context, body) {
   const channel = await getChannel();
-  if (!channel) return json({ error: "channel_not_configured" }, 503);
+  if (!channel) return { error: "channel_not_configured", status: 503 };
 
   const clickId = randomBytes(12).toString("hex");
   let invite;
@@ -92,7 +116,7 @@ async function join(req, context) {
     invite = await createInvite(channel, clickId);
   } catch (err) {
     console.error(err);
-    return json({ error: "invite_failed" }, 502);
+    return { error: "invite_failed", status: 502 };
   }
 
   const click = {
@@ -121,7 +145,7 @@ async function join(req, context) {
     if (context?.waitUntil) context.waitUntil(sending);
     else await sending;
   }
-  return json({ link: invite.invite_link });
+  return { link: invite.invite_link };
 }
 
 // ── /vai ── direct link: the visitor goes straight to Telegram with a personal invite link;

@@ -419,3 +419,29 @@ test("/canale button: route saved; Subscribe carries hashed geo and Telegram nam
   assert.deepEqual(sub.ln, [sh("rossi")]);
   assert.equal(sub.fbp, "fb.1.1.42");
 });
+
+test("/apri: creates the link in the new page, sends the click event with the page's id, goes to Telegram", async () => {
+  process.env.CLICK_EVENT_NAME = "Lead";
+  try {
+    calls.length = 0;
+    const q = new URLSearchParams({ e: "click-abc12345", u: "https://site.test/canale?fbclid=zz", fbp: "fb.1.1.7", fbc: "" });
+    const res = await handler(new Request(`https://site.test/apri?${q}`, { headers: { "user-agent": "UA" } }),
+      { ip: "1.2.3.4", geo: { country: { code: "IT" } }, waitUntil: () => {} });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get("location"), "https://t.me/+abc");
+    const name = calls.find((c) => c.url.includes("createChatInviteLink")).body.name;
+    const click = data.get(`click/${name}`);
+    assert.equal(click.route, "canale");
+    assert.equal(click.fbp, "fb.1.1.7");
+    const lead = metaCalls().find((c) => c.body.data[0].event_name === "Lead").body.data[0];
+    assert.equal(lead.event_id, "click-abc12345");
+
+    // Meta's bots never get a link; a page from another site falls back to the home page
+    calls.length = 0;
+    const bot = await handler(new Request(`https://site.test/apri?${q}`, { headers: { "user-agent": "facebookexternalhit/1.1" } }), {});
+    assert.equal(bot.headers.get("location"), "https://site.test/canale?fbclid=zz");
+    assert.equal(calls.length, 0);
+  } finally {
+    delete process.env.CLICK_EVENT_NAME;
+  }
+});
