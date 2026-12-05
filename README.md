@@ -61,3 +61,9 @@ Toglila quando hai finito.
 - **No** → `WHATSAPP_URL`, Lead al tocco.
 
 Le risposte si vedono su `https://SITO/risposte?k=CHIAVE` (la chiave sono i primi 16 caratteri dello sha256 di `risposte:` + token del bot).
+
+## Landing corta (/canale)
+
+`https://SITO/canale`: landing di una schermata (Pixel, Clarity, pulsante Telegram in nuova pagina), visibile a tutti. Gli ingressi nei log risultano "da /canale".
+
+Tutti gli eventi verso Meta includono, criptati, paese, città, regione e CAP del visitatore (dati geo di Netlify); il Subscribe anche nome e cognome del profilo Telegram.

@@ -15,6 +15,16 @@ const extraPixels = () => {
     .map((id, i) => ({ pixel: id, token: tokens[i] || "" }))
     .filter((p) => /^\d{10,20}$/.test(p.pixel));
 };
+// Where the visitor is, from Netlify's geo data: sent to Meta (hashed) to help match the person.
+const geoOf = (context) => {
+  const g = context?.geo ?? {};
+  return {
+    paese: (g.country?.code ?? "").toLowerCase(),
+    citta: g.city ?? "",
+    regione: (g.subdivision?.code ?? "").toLowerCase(),
+    cap: g.postalCode ?? "",
+  };
+};
 const clean = (value, max = 300) => (typeof value === "string" ? value.slice(0, max) : "");
 
 const json = (data, status = 200) =>
@@ -92,7 +102,12 @@ async function join(req, context) {
     fbc: clean(body.fbc, 600),
     ip: context?.ip ?? "",
     ua: clean(req.headers.get("user-agent") ?? "", 500),
+    geo: geoOf(context),
   };
+  try {
+    const page = new URL(String(body.url ?? "")).pathname.replace(/^\/|\.html$/g, "");
+    if (/^[a-z]{2,20}$/.test(page)) click.route = page;
+  } catch {}
   await db().setJSON(`click/${clickId}`, click);
 
   // Optional event on the button click (CLICK_EVENT_NAME, e.g. Lead). The landing fires the
@@ -171,6 +186,7 @@ async function direct(req, context, route = "vai") {
     ua: clean(req.headers.get("user-agent") ?? "", 500),
     direct: true,
     route,
+    geo: geoOf(context),
   };
 
   let invite;
@@ -277,7 +293,7 @@ async function handleJoinRequest(event) {
     if (!String(err.message).includes("USER_ALREADY_PARTICIPANT")) throw err;
     log(`richiesta di ${userId} già approvata da altri (link ${clickId}), invio comunque l'evento`);
   }
-  await recordSubscribe({ clickId, userId, eventTime: event.date });
+  await recordSubscribe({ clickId, userId, person: event.from, eventTime: event.date });
 }
 
 // Member updates: covers joins approved by someone else before our bot saw the request.
@@ -295,10 +311,10 @@ async function handleJoin(event) {
     return;
   }
   log(`utente ${event.new_chat_member.user.id} entrato dal link ${clickId}`);
-  await recordSubscribe({ clickId, userId: event.new_chat_member.user.id, eventTime: event.date });
+  await recordSubscribe({ clickId, userId: event.new_chat_member.user.id, person: event.new_chat_member.user, eventTime: event.date });
 }
 
-async function recordSubscribe({ clickId, userId, eventTime }) {
+async function recordSubscribe({ clickId, userId, person, eventTime }) {
   const click = await db().get(`click/${clickId}`, { type: "json" });
   if (!click) {
     log(`utente ${userId}: clic ${clickId} non trovato, nessun evento`);
@@ -314,23 +330,34 @@ async function recordSubscribe({ clickId, userId, eventTime }) {
   await db().setJSON(sentKey, { ts: new Date().toISOString() });
   log(`ingresso da /${click.route ?? "landing"} (utente ${userId}, link ${clickId})`);
   if (click.visit) await markVisit(click.visit, { entrato: true }).catch((err) => console.error(err));
-  await sendSubscribe({ click, clickId, userId, eventTime });
+  await sendSubscribe({ click, clickId, userId, person, eventTime });
 }
 
-async function sendSubscribe({ click, clickId, userId, eventTime }) {
+async function sendSubscribe({ click, clickId, userId, person, eventTime }) {
   await sendMetaEvent({
     eventName: env("META_EVENT_NAME") || "Subscribe",
     eventId: `sub-${clickId}-${userId}`,
     eventTime,
     click,
     externalId: userId,
+    person,
     label: `utente ${userId}`,
   });
 }
 
-async function sendMetaEvent({ eventName, eventId, eventTime, click, externalId, label }) {
+// Meta's normalisation before hashing: lowercase, no spaces/punctuation (names and city).
+const norm = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+const hashed = (v) => (norm(v) ? [sha256(norm(v))] : undefined);
+
+async function sendMetaEvent({ eventName, eventId, eventTime, click, externalId, person, label }) {
   const userData = {};
   if (externalId) userData.external_id = [sha256(externalId)];
+  const geo = click.geo ?? {};
+  for (const [field, value] of [["country", geo.paese], ["ct", geo.citta], ["st", geo.regione], ["zp", geo.cap],
+    ["fn", person?.first_name], ["ln", person?.last_name]]) {
+    const h = hashed(value);
+    if (h) userData[field] = h;
+  }
   if (click.ip) userData.client_ip_address = click.ip;
   if (click.ua) userData.client_user_agent = click.ua;
   if (click.fbp) userData.fbp = click.fbp;
@@ -455,6 +482,7 @@ async function scegli(req, context) {
       ip: context?.ip ?? "",
       ua: clean(req.headers.get("user-agent") ?? "", 500),
       paese: country,
+      geo: geoOf(context),
       risposta: null,
     });
     return json({ id: ref });
@@ -484,7 +512,7 @@ async function scegli(req, context) {
   const channel = await getChannel();
   if (!channel) return json({ to: back });
   const clickId = randomBytes(12).toString("hex");
-  const click = { ts: new Date().toISOString(), url: visit.url, fbp: visit.fbp, fbc: visit.fbc, ip: visit.ip, ua: visit.ua, direct: true, route: "scegli", visit: body.id };
+  const click = { ts: new Date().toISOString(), url: visit.url, fbp: visit.fbp, fbc: visit.fbc, ip: visit.ip, ua: visit.ua, geo: visit.geo, direct: true, route: "scegli", visit: body.id };
   let invite;
   try {
     [invite] = await Promise.all([createInvite(channel, clickId, "scegli"), db().setJSON(`click/${clickId}`, click)]);

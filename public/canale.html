@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="it" data-landing="canale">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0b0d">
+<title>Il Matador – Canale Telegram gratuito</title>
+<style>
+  :root{
+    --bg:#0a0b0d;--card:#14171c;--line:#252a32;--text:#f4f5f7;--muted:#9aa1ab;
+    --gold:#e8b84a;--gold2:#f6d27a;--tg:#2aabee;--tg2:#1c8fd1;--wa:#25d366;--wa2:#1aa851;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--text);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  .glow{position:fixed;inset:-30% -30% auto -30%;height:70vh;pointer-events:none;
+    background:radial-gradient(closest-side,rgba(232,184,74,.20),transparent 70%);filter:blur(10px)}
+  main{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;
+    padding:32px 22px calc(28px + env(safe-area-inset-bottom));max-width:440px;margin:0 auto}
+  .brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;margin-bottom:34px}
+  .avatar{width:88px;height:88px;border-radius:50%;object-fit:cover;
+    box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--gold),0 12px 40px rgba(232,184,74,.25)}
+  .name{font-size:15px;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+  .name b{color:var(--text)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--gold);
+    background:rgba(232,184,74,.1);border:1px solid rgba(232,184,74,.25);padding:6px 12px;border-radius:99px}
+  .pill i{width:6px;height:6px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  h1{font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.02em;text-align:center;margin-bottom:10px}
+  .sub{font-size:15px;color:var(--muted);text-align:center;line-height:1.5;margin-bottom:30px}
+  .choices{display:flex;flex-direction:column;gap:14px}
+  .btn{appearance:none;border:0;cursor:pointer;width:100%;display:flex;align-items:center;gap:14px;
+    padding:16px 18px;border-radius:18px;color:#fff;text-align:left;font:inherit;
+    transition:transform .12s ease,filter .12s ease;-webkit-tap-highlight-color:transparent}
+  .btn:active{transform:scale(.98);filter:brightness(.95)}
+  .btn .ico{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.18)}
+  .btn .ico svg{width:26px;height:26px;fill:#fff}
+  .btn .t{display:flex;flex-direction:column;gap:2px;flex:1}
+  .btn .t b{font-size:18px;font-weight:800}
+  .btn .t span{font-size:13px;opacity:.85}
+  .btn .arr{opacity:.8;font-size:22px}
+  .yes{background:linear-gradient(135deg,var(--tg),var(--tg2));box-shadow:0 10px 30px rgba(42,171,238,.25)}
+  .no{background:linear-gradient(135deg,#ff5d5d,#e23b3b);box-shadow:0 10px 30px rgba(255,93,93,.25)}
+  .trust{display:flex;justify-content:center;gap:18px;margin-top:26px;font-size:12.5px;color:var(--muted)}
+  .trust span{display:flex;align-items:center;gap:6px}
+  .trust svg{width:14px;height:14px;fill:var(--gold)}
+  .btn[disabled]{opacity:.7;pointer-events:none}
+  /* hidden until the phone's own check answers: bots and visitors abroad never see the question */
+  h1{font-size:27px;line-height:1.18;margin-bottom:20px}
+  .loss{text-align:center;color:#c9cfd6;font-size:15px;line-height:1.45;margin:-6px auto 22px;max-width:330px}
+  .list{list-style:none;display:flex;flex-direction:column;gap:12px;margin:0 auto 28px;max-width:340px}
+  .list li{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600}
+  .list li i{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:14px;font-weight:900;color:var(--gold);background:rgba(232,184,74,.12);border:1.5px solid var(--gold)}
+  .err{min-height:20px;text-align:center;color:#ff7b7b;font-size:13px;margin-top:10px}
+  .disc{text-align:center;color:#6f7782;font-size:11.5px;margin-top:18px}
+  .list li.soft i{color:#4fb8f0;background:rgba(79,184,240,.12);border-color:#4fb8f0}
+  .list li.soft em{font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.06em;color:#4fb8f0;border:1px solid rgba(79,184,240,.4);border-radius:99px;padding:2px 7px;margin-left:2px}
+  main{padding-top:14px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .brand{gap:9px;margin-bottom:18px}
+  .avatar{width:78px;height:78px}
+  .sub{margin-bottom:20px}
+  .list{gap:10px;margin-bottom:22px}
+  .trust{margin-top:18px}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main>
+  <div class="brand">
+    <img class="avatar" src="/img/luigi.jpg" alt="Luigi Marino" width="88" height="88">
+    <div class="name"><b>Il Matador</b> · Luigi Marino</div>
+    <div class="pill"><i></i>Canale Telegram gratuito</div>
+  </div>
+
+  <h1>Accedi al mio canale Telegram dove potrai trovare:</h1>
+
+  <ul class="list">
+    <li><i>✓</i>Analisi ogni giorno</li>
+    <li><i>✓</i>Operazioni con TP e SL</li>
+    <li class="soft"><i>⚙</i>Il mio software di trading automatico</li>
+  </ul>
+  <p class="loss"><em>A differenza di tanti altri, noi mostriamo anche le operazioni in perdita.</em></p>
+
+  <button class="btn yes js-join" id="join" type="button">
+    <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.9 4.3 18.7 19.4c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1-1 .2-1.5L20.6 2.8c.9-.3 1.6.2 1.3 1.5z"/></svg></span>
+    <span class="t"><b>Entra nel canale</b><span>Si apre Telegram · tocca "Unisciti"</span></span>
+    <span class="arr">›</span>
+  </button>
+  <div class="err" id="error"></div>
+
+  <div class="trust">
+    <span><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/></svg>100% gratis</span>
+    <span><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Accesso immediato</span>
+  </div>
+
+
+</main>
+<script src="/tg-join.js"></script>
+<script>
+  // Meta Pixel: ID ed evento sul clic arrivano dal server (variabili su Netlify).
+  let clickEvent = "";
+  fetch("/api/config")
+    .then((r) => r.json())
+    .then((config) => {
+      const { pixelId } = config;
+      clickEvent = config.clickEvent || "";
+      // Microsoft Clarity (CLARITY_ID su Netlify); ogni sessione porta il nome della landing.
+      if (/^[a-z0-9]{6,20}$/i.test(config.clarityId || "")) {
+        (function(c,l,a,r,i,t,y){
+          c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+          t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+          y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+        })(window, document, "clarity", "script", config.clarityId);
+        clarity("set", "landing", document.documentElement.dataset.landing || "");
+      }
+      if (!pixelId) return;
+      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+      n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+      n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+      t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+      document,'script','https://connect.facebook.net/en_US/fbevents.js');
+      fbq("init", pixelId);
+      // Extra pixels (EXTRA_PIXEL_ID): receive PageView and the click event from the browser too.
+      (config.extraPixelIds || []).forEach((id) => { if (/^\d{10,20}$/.test(id)) fbq("init", id); });
+      fbq("track", "PageView");
+    })
+    .catch(() => {});
+
+  // Buttons: Telegram opens in a new page (see /tg-join.js).
+  const error = document.getElementById("error");
+  TGJoin.init({
+    buttons: [...document.querySelectorAll(".js-join")],
+    getClickEvent: () => clickEvent,
+    onError: () => { error.textContent = "Qualcosa non ha funzionato. Riprova tra qualche secondo."; },
+  });
+</script>
+</body>
+</html>

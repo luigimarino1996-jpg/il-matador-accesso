@@ -389,3 +389,33 @@ test("/scegli: Italy gets the question; Sì → Telegram link + Lead, join count
     for (const key of ["VAI_SOLO_PAESE", "WHATSAPP_URL", "CLICK_EVENT_NAME"]) delete process.env[key];
   }
 });
+
+test("/canale button: route saved; Subscribe carries hashed geo and Telegram names", async () => {
+  const { createHash: h } = await import("node:crypto");
+  const sh = (v) => h("sha256").update(v).digest("hex");
+  calls.length = 0;
+  const ctx = { ip: "1.2.3.4", geo: { country: { code: "IT" }, city: "Reggio Calabria", subdivision: { code: "RC" }, postalCode: "89100" } };
+  const res = await handler(new Request("https://site.test/api/join", {
+    method: "POST", headers: { "content-type": "application/json", "user-agent": "UA" },
+    body: JSON.stringify({ url: "https://site.test/canale?fbclid=x", fbp: "fb.1.1.42", event_id: "click-abcdefgh12" }),
+  }), ctx);
+  assert.equal((await res.json()).link, "https://t.me/+abc");
+  const name = calls.find((c) => c.url.includes("createChatInviteLink")).body.name;
+  assert.equal(data.get(`click/${name}`).route, "canale");
+
+  calls.length = 0;
+  await hook({ chat_member: {
+    chat: { id: -100123, type: "channel" }, date: 1794000000,
+    old_chat_member: { status: "left" },
+    new_chat_member: { status: "member", user: { id: 991, first_name: "Mario José", last_name: "Rossi" } },
+    invite_link: { name },
+  } });
+  const sub = metaCalls().find((c) => c.body.data[0].event_name === "Subscribe").body.data[0].user_data;
+  assert.deepEqual(sub.country, [sh("it")]);
+  assert.deepEqual(sub.ct, [sh("reggiocalabria")]);
+  assert.deepEqual(sub.st, [sh("rc")]);
+  assert.deepEqual(sub.zp, [sh("89100")]);
+  assert.deepEqual(sub.fn, [sh("mariojose")]);
+  assert.deepEqual(sub.ln, [sh("rossi")]);
+  assert.equal(sub.fbp, "fb.1.1.42");
+});
