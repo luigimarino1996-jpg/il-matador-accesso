@@ -25,6 +25,7 @@ globalThis.fetch = async (url, init) => {
   if (String(url).includes("getMe")) return Response.json({ ok: true, result: { id: 1, username: "mybot" } });
   if (String(url).includes("getChatMember")) return Response.json({ ok: true, result: { status: "administrator", can_invite_users: true } });
   if (String(url).includes("graph.facebook.com")) return Response.json({ events_received: 1 });
+  if (String(url).includes("business-api.tiktok.com")) return Response.json({ code: 0, message: "OK" });
   return Response.json({ ok: true, result: true });
 };
 const metaCalls = () => calls.filter((c) => c.url.includes("graph.facebook.com"));
@@ -443,5 +444,41 @@ test("/apri: creates the link in the new page, sends the click event with the pa
     assert.equal(calls.length, 0);
   } finally {
     delete process.env.CLICK_EVENT_NAME;
+  }
+});
+
+test("TikTok-only project: no Meta calls; ClickButton + Subscribe to TikTok with ttclid/ttp, same ids as the browser", async () => {
+  const saved = { META_PIXEL_ID: process.env.META_PIXEL_ID, META_ACCESS_TOKEN: process.env.META_ACCESS_TOKEN, CLICK_EVENT_NAME: process.env.CLICK_EVENT_NAME };
+  delete process.env.META_PIXEL_ID; delete process.env.META_ACCESS_TOKEN; delete process.env.CLICK_EVENT_NAME;
+  Object.assign(process.env, { TIKTOK_PIXEL_ID: "CTEST123456789", TIKTOK_ACCESS_TOKEN: "TT_TOKEN" });
+  try {
+    const cfg = await (await handler(new Request("https://site.test/api/config"))).json();
+    assert.equal(cfg.tiktokPixelId, "CTEST123456789");
+    assert.equal(cfg.tiktokClickEvent, "ClickButton");
+
+    calls.length = 0;
+    const q = new URLSearchParams({ e: "click-tt123456", u: "https://site.test/?ttclid=E.C.P.abc", tt: "E.C.P.abc", ttp: "ttp-cookie-1" });
+    const res = await handler(new Request(`https://site.test/apri?${q}`, { headers: { "user-agent": "UA" } }), { ip: "1.2.3.4", waitUntil: () => {} });
+    assert.equal(res.headers.get("location"), "https://t.me/+abc");
+    const tt = () => calls.filter((c) => c.url.includes("business-api.tiktok.com"));
+    assert.equal(metaCalls().length, 0);
+    const click = tt()[0];
+    assert.equal(click.body.event_source_id, "CTEST123456789");
+    assert.equal(click.body.data[0].event, "ClickButton");
+    assert.equal(click.body.data[0].event_id, "click-tt123456");
+    assert.equal(click.body.data[0].user.ttclid, "E.C.P.abc");
+    assert.equal(click.body.data[0].user.ttp, "ttp-cookie-1");
+
+    const name = calls.find((c) => c.url.includes("createChatInviteLink")).body.name;
+    calls.length = 0;
+    await hook(joinUpdate(555, name));
+    assert.equal(metaCalls().length, 0);
+    const sub = tt()[0].body.data[0];
+    assert.equal(sub.event, "Subscribe");
+    assert.equal(sub.event_id, `sub-${name}-555`);
+    assert.equal(sub.user.ttclid, "E.C.P.abc");
+  } finally {
+    delete process.env.TIKTOK_PIXEL_ID; delete process.env.TIKTOK_ACCESS_TOKEN;
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
   }
 });

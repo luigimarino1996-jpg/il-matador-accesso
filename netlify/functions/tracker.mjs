@@ -46,6 +46,8 @@ export default async (req, context) => {
       clarityId: env("CLARITY_ID"),
       // Second pixel, browser only: gets PageView and the click event, not Subscribe.
       extraPixelIds: extraPixels().map((p) => p.pixel),
+      tiktokPixelId: env("TIKTOK_PIXEL_ID"),
+      tiktokClickEvent: env("TIKTOK_PIXEL_ID") ? env("TIKTOK_CLICK_EVENT") || "ClickButton" : "",
     });
   }
   if (pathname === "/api/telegram") return telegram(req);
@@ -102,6 +104,7 @@ async function apri(req, context) {
   if (isMetaBot(req.headers.get("user-agent") ?? "")) return go(back);
   const result = await createJoin(req, context, {
     url: q.get("u") ?? "", fbp: q.get("fbp") ?? "", fbc: q.get("fbc") ?? "", event_id: q.get("e") ?? "",
+    ttclid: q.get("tt") ?? "", ttp: q.get("ttp") ?? "",
   });
   return go(result.link ?? back);
 }
@@ -124,6 +127,8 @@ async function createJoin(req, context, body) {
     url: clean(body.url, 1000),
     fbp: clean(body.fbp),
     fbc: clean(body.fbc, 600),
+    ttclid: clean(body.ttclid, 500),
+    ttp: clean(body.ttp, 200),
     ip: context?.ip ?? "",
     ua: clean(req.headers.get("user-agent") ?? "", 500),
     geo: geoOf(context),
@@ -137,10 +142,13 @@ async function createJoin(req, context, body) {
   // Optional event on the button click (CLICK_EVENT_NAME, e.g. Lead). The landing fires the
   // same event in the browser with the same id, so Meta keeps one and drops the other.
   const clickEvent = env("CLICK_EVENT_NAME");
-  if (clickEvent) {
+  const tiktokClick = env("TIKTOK_PIXEL_ID") ? env("TIKTOK_CLICK_EVENT") || "ClickButton" : "";
+  if (clickEvent || tiktokClick) {
     const eventId = /^[\w-]{8,64}$/.test(body.event_id ?? "") ? body.event_id : `click-${clickId}`;
-    const sending = sendMetaEvent({ eventName: clickEvent, eventId, click, label: `clic ${clickId}` })
-      .catch((err) => console.error(err));
+    const sending = Promise.allSettled([
+      clickEvent && sendMetaEvent({ eventName: clickEvent, eventId, click, label: `clic ${clickId}` }),
+      tiktokClick && sendTikTokEvent({ eventName: tiktokClick, eventId, click, label: `clic ${clickId}` }),
+    ]).then((results) => results.forEach((r) => r.status === "rejected" && console.error(r.reason)));
     // Don't make the visitor wait for Meta before opening Telegram.
     if (context?.waitUntil) context.waitUntil(sending);
     else await sending;
@@ -358,15 +366,13 @@ async function recordSubscribe({ clickId, userId, person, eventTime }) {
 }
 
 async function sendSubscribe({ click, clickId, userId, person, eventTime }) {
-  await sendMetaEvent({
-    eventName: env("META_EVENT_NAME") || "Subscribe",
-    eventId: `sub-${clickId}-${userId}`,
-    eventTime,
-    click,
-    externalId: userId,
-    person,
-    label: `utente ${userId}`,
-  });
+  const common = { eventId: `sub-${clickId}-${userId}`, eventTime, click, externalId: userId, person, label: `utente ${userId}` };
+  const [meta, tiktok] = await Promise.allSettled([
+    sendMetaEvent({ ...common, eventName: env("META_EVENT_NAME") || "Subscribe" }),
+    sendTikTokEvent({ ...common, eventName: env("TIKTOK_EVENT_NAME") || "Subscribe" }),
+  ]);
+  if (tiktok.status === "rejected") console.error(tiktok.reason);
+  if (meta.status === "rejected") throw meta.reason;
 }
 
 // Meta's normalisation before hashing: lowercase, no spaces/punctuation (names and city).
@@ -399,12 +405,51 @@ async function sendMetaEvent({ eventName, eventId, eventTime, click, externalId,
   };
   if (env("META_TEST_EVENT_CODE")) body.test_event_code = env("META_TEST_EVENT_CODE");
 
-  // Main pixel, plus every extra pixel that has its own token.
-  const targets = [{ pixel: env("META_PIXEL_ID"), token: env("META_ACCESS_TOKEN") }];
+  // Main pixel, plus every extra pixel that has its own token. No Meta pixel set (e.g. a
+  // TikTok-only project): nothing to send.
+  const main = { pixel: env("META_PIXEL_ID"), token: env("META_ACCESS_TOKEN") };
+  const targets = main.pixel ? [main] : [];
   for (const extra of extraPixels()) if (extra.token) targets.push(extra);
   const results = await Promise.allSettled(targets.map((t) => postToMeta(t, body, eventName, label)));
   // Only a failure on the main pixel is an error; extra pixels are best effort (logged).
-  if (results[0].status === "rejected") throw results[0].reason;
+  if (main.pixel && results[0].status === "rejected") throw results[0].reason;
+}
+
+// ── TikTok Events API ── same events as Meta when TIKTOK_PIXEL_ID + TIKTOK_ACCESS_TOKEN are set.
+// The click on the landing button goes as TIKTOK_CLICK_EVENT (default ClickButton), the join as
+// TIKTOK_EVENT_NAME (default Subscribe); same event_id as the browser pixel, so TikTok keeps one.
+async function sendTikTokEvent({ eventName, eventId, eventTime, click, externalId, label }) {
+  const pixel = env("TIKTOK_PIXEL_ID");
+  const token = env("TIKTOK_ACCESS_TOKEN");
+  if (!pixel || !token || !eventName) return;
+  const user = {};
+  if (click.ttclid) user.ttclid = click.ttclid;
+  if (click.ttp) user.ttp = click.ttp;
+  if (externalId) user.external_id = sha256(String(externalId));
+  if (click.ip) user.ip = click.ip;
+  if (click.ua) user.user_agent = click.ua;
+  const body = {
+    event_source: "web",
+    event_source_id: pixel,
+    data: [{
+      event: eventName,
+      event_time: eventTime ?? Math.floor(Date.now() / 1000),
+      event_id: eventId,
+      user,
+      page: click.url ? { url: click.url } : undefined,
+    }],
+  };
+  if (env("TIKTOK_TEST_EVENT_CODE")) body.test_event_code = env("TIKTOK_TEST_EVENT_CODE");
+  const res = await fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", {
+    method: "POST",
+    headers: { "content-type": "application/json", "Access-Token": token },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  log(`TikTok ${eventName} per ${label} (pixel ${pixel}): HTTP ${res.status} ${text.slice(0, 200)}`);
+  let ok = res.ok;
+  try { ok = ok && JSON.parse(text).code === 0; } catch {}
+  if (!ok) throw new Error(`TikTok ${res.status}: ${text.slice(0, 200)}`);
 }
 
 async function postToMeta({ pixel, token }, body, eventName, label) {
@@ -421,7 +466,11 @@ async function postToMeta({ pixel, token }, body, eventName, label) {
 
 // ── /api/setup ── open in the browser: connects the bot and tells you what is missing
 async function setup(req) {
-  const missing = ["TELEGRAM_BOT_TOKEN", "META_PIXEL_ID", "META_ACCESS_TOKEN"].filter((k) => !env(k));
+  // Meta or TikTok (or both): at least one pixel with its token.
+  const required = env("TIKTOK_PIXEL_ID") && !env("META_PIXEL_ID")
+    ? ["TELEGRAM_BOT_TOKEN", "TIKTOK_PIXEL_ID", "TIKTOK_ACCESS_TOKEN"]
+    : ["TELEGRAM_BOT_TOKEN", "META_PIXEL_ID", "META_ACCESS_TOKEN"];
+  const missing = required.filter((k) => !env(k));
   if (missing.length) {
     return json({ ok: false, problema: `Variabili mancanti su Netlify: ${missing.join(", ")}` }, 500);
   }

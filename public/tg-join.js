@@ -11,7 +11,12 @@
     document.cookie.split("; ").find((c) => c.startsWith(name + "="))?.split("=")[1] ?? "";
   const newEventId = () => "click-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
-  function init({ buttons, getClickEvent = () => "" }) {
+  // TikTok click id: from the address, or remembered from an earlier page of the visit.
+  const ttclidNow = new URLSearchParams(location.search).get("ttclid");
+  try { if (ttclidNow) sessionStorage.setItem("ttclid", ttclidNow); } catch {}
+  const ttclid = () => { try { return ttclidNow || sessionStorage.getItem("ttclid") || ""; } catch { return ttclidNow || ""; } };
+
+  function init({ buttons, getClickEvent = () => "", getTikTokClickEvent = () => "" }) {
     let busy = false;
 
     buttons.forEach((button) => button.addEventListener("click", (e) => {
@@ -23,6 +28,8 @@
       const eventId = newEventId();
       const clickEvent = getClickEvent();
       if (clickEvent && window.fbq) fbq("track", clickEvent, {}, { eventID: eventId });
+      const tiktokEvent = getTikTokClickEvent();
+      if (tiktokEvent && window.ttq) ttq.track(tiktokEvent, {}, { event_id: eventId });
 
       const fbclid = new URLSearchParams(location.search).get("fbclid");
       const params = new URLSearchParams({
@@ -31,6 +38,8 @@
         fbp: cookie("_fbp"),
         fbc: cookie("_fbc") || (fbclid ? `fb.1.${Date.now()}.${fbclid}` : ""),
       });
+      if (ttclid()) params.set("tt", ttclid());
+      if (cookie("_ttp")) params.set("ttp", decodeURIComponent(cookie("_ttp")));
       const target = "/apri?" + params.toString();
 
       // Must happen inside the tap, otherwise the browser blocks the new page.

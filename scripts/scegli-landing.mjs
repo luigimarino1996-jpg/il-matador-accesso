@@ -6,11 +6,13 @@
 import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 
 function source(name) {
-  if (!/^[a-z0-9-]+$/.test(name) || !existsSync(`landings/${name}.html`)) {
-    console.error(`Landing "${name}" non trovata in landings/`);
-    process.exit(1);
+  if (/^[a-z0-9-]+$/.test(name)) {
+    if (existsSync(`landings/${name}.html`)) return `landings/${name}.html`;
+    // Pages that also live at their own address (e.g. canale → /canale) can be the home page too.
+    if (existsSync(`public/${name}.html`)) return `public/${name}.html`;
   }
-  return `landings/${name}.html`;
+  console.error(`Landing "${name}" non trovata in landings/ né in public/`);
+  process.exit(1);
 }
 
 const italy = process.env.LANDING_IT;

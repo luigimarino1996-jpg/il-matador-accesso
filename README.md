@@ -67,3 +67,10 @@ Le risposte si vedono su `https://SITO/risposte?k=CHIAVE` (la chiave sono i prim
 `https://SITO/canale`: landing di una schermata (Pixel, Clarity, pulsante Telegram in nuova pagina), visibile a tutti. Gli ingressi nei log risultano "da /canale".
 
 Tutti gli eventi verso Meta includono, criptati, paese, città, regione e CAP del visitatore (dati geo di Netlify); il Subscribe anche nome e cognome del profilo Telegram.
+
+## TikTok
+
+Con `TIKTOK_PIXEL_ID` e `TIKTOK_ACCESS_TOKEN` (Events API) il progetto manda gli eventi anche a TikTok:
+pixel sulla landing (visualizzazione pagina + `TIKTOK_CLICK_EVENT`, default ClickButton, sul pulsante) e,
+dal server, lo stesso clic e il `TIKTOK_EVENT_NAME` (default Subscribe) all'ingresso, con ttclid e cookie _ttp.
+Senza `META_PIXEL_ID` il progetto è solo TikTok. `LANDING=canale` usa la landing corta anche come home page.
