@@ -74,3 +74,7 @@ Con `TIKTOK_PIXEL_ID` e `TIKTOK_ACCESS_TOKEN` (Events API) il progetto manda gli
 pixel sulla landing (visualizzazione pagina + `TIKTOK_CLICK_EVENT`, default ClickButton, sul pulsante) e,
 dal server, lo stesso clic e il `TIKTOK_EVENT_NAME` (default Subscribe) all'ingresso, con ttclid e cookie _ttp.
 Senza `META_PIXEL_ID` il progetto è solo TikTok. `LANDING=canale` usa la landing corta anche come home page.
+
+## Entrati e usciti (/uscite)
+
+`https://SITO/uscite?k=CHIAVE` (stessa chiave di /risposte): persone entrate dai link del sito, quante sono uscite, quante sono ancora dentro e dopo quanto escono, per giorno e per link. Le uscite si registrano quando Telegram le segnala; il pulsante "Verifica chi è ancora dentro" chiede a Telegram lo stato di chi è entrato prima (senza data di uscita).

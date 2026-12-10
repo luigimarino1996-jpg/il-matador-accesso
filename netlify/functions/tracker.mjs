@@ -1,7 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes } from "node:crypto";
 
-export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra", "/api/scegli", "/risposte", "/apri"] };
+export const config = { path: ["/api/join", "/api/telegram", "/api/setup", "/api/config", "/vai", "/entra", "/api/scegli", "/risposte", "/apri", "/uscite"] };
 
 const env = (key) => process.env[key] ?? "";
 const db = () => getStore({ name: "tracker", consistency: "strong" });
@@ -54,6 +54,7 @@ export default async (req, context) => {
   if (pathname === "/apri") return apri(req, context);
   if (pathname === "/api/scegli") return scegli(req, context);
   if (pathname === "/risposte") return risposte(req);
+  if (pathname === "/uscite") return uscite(req);
   if (pathname === "/api/setup") return setup(req);
   return json({ error: "not_found" }, 404);
 };
@@ -325,7 +326,7 @@ async function handleJoinRequest(event) {
     if (!String(err.message).includes("USER_ALREADY_PARTICIPANT")) throw err;
     log(`richiesta di ${userId} già approvata da altri (link ${clickId}), invio comunque l'evento`);
   }
-  await recordSubscribe({ clickId, userId, person: event.from, eventTime: event.date });
+  await recordSubscribe({ clickId, userId, person: event.from, eventTime: event.date, chatId: event.chat.id });
 }
 
 // Member updates: covers joins approved by someone else before our bot saw the request.
@@ -334,6 +335,11 @@ async function handleJoin(event) {
   if (!(await isOurChannel(event.chat.id))) return;
 
   const wasOutside = ["left", "kicked"].includes(event.old_chat_member?.status);
+  const wasInside = ["member", "administrator", "restricted"].includes(event.old_chat_member?.status);
+  if (wasInside && ["left", "kicked"].includes(event.new_chat_member?.status)) {
+    await recordLeave(event.new_chat_member.user.id, event.chat.id, event.date);
+    return;
+  }
   const isInside = ["member", "administrator", "creator"].includes(event.new_chat_member?.status);
   if (!wasOutside || !isInside) return;
 
@@ -343,10 +349,10 @@ async function handleJoin(event) {
     return;
   }
   log(`utente ${event.new_chat_member.user.id} entrato dal link ${clickId}`);
-  await recordSubscribe({ clickId, userId: event.new_chat_member.user.id, person: event.new_chat_member.user, eventTime: event.date });
+  await recordSubscribe({ clickId, userId: event.new_chat_member.user.id, person: event.new_chat_member.user, eventTime: event.date, chatId: event.chat.id });
 }
 
-async function recordSubscribe({ clickId, userId, person, eventTime }) {
+async function recordSubscribe({ clickId, userId, person, eventTime, chatId }) {
   const click = await db().get(`click/${clickId}`, { type: "json" });
   if (!click) {
     log(`utente ${userId}: clic ${clickId} non trovato, nessun evento`);
@@ -361,6 +367,7 @@ async function recordSubscribe({ clickId, userId, person, eventTime }) {
   }
   await db().setJSON(sentKey, { ts: new Date().toISOString() });
   log(`ingresso da /${click.route ?? "landing"} (utente ${userId}, link ${clickId})`);
+  await saveMember({ userId, clickId, route: click.route, chatId, ts: eventTime }).catch((err) => console.error(err));
   if (click.visit) await markVisit(click.visit, { entrato: true }).catch((err) => console.error(err));
   await sendSubscribe({ click, clickId, userId, person, eventTime });
 }
@@ -642,6 +649,145 @@ form{margin-top:28px}button{background:transparent;color:#ff5d5d;border:1px soli
 ${rows.length ? row("Totale", tot, "tot") + rows.map(([day, d]) => row(fmtDay(day), d)).join("") : '<tr><td colspan="6">Ancora nessuna visita.</td></tr>'}
 </table></div>
 <form method="post" onsubmit="return confirm('Cancellare tutte le risposte salvate? Non si possono recuperare.')"><button type="submit">Azzera tutte le risposte</button></form>
+</body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+// ── Who leaves ── every person who joined through one of our links is saved under
+// utente/<userId>; when Telegram reports they left the channel, the exit is recorded.
+// /uscite?k=… (same key as /risposte) shows joins, exits and who is still inside, per day and per link.
+// Joins from before this existed are rebuilt from the sent/ keys; for them only the current
+// status is known (asked to Telegram), not the day they left.
+async function saveMember({ userId, clickId, route, chatId, ts, backfill = false }) {
+  const key = `utente/${userId}`;
+  const prev = (await db().get(key, { type: "json" })) ?? { joins: [] };
+  if (prev.joins.some((j) => j.clickId === clickId)) return prev;
+  const join = { clickId, route: route ?? "landing", chat: chatId ? String(chatId) : "", ts: ts ?? Math.floor(Date.now() / 1000) };
+  const record = { ...prev, joins: [...prev.joins, join], stato: backfill ? prev.stato ?? "da verificare" : "dentro", uscita: backfill ? prev.uscita : null };
+  await db().setJSON(key, record);
+  return record;
+}
+
+async function recordLeave(userId, chatId, ts) {
+  const key = `utente/${userId}`;
+  const record = await db().get(key, { type: "json" });
+  if (!record) return; // not one of ours
+  if (!record.joins.some((j) => !j.chat || j.chat === String(chatId))) return;
+  await db().setJSON(key, { ...record, stato: "uscito", uscita: ts ?? Math.floor(Date.now() / 1000), uscitaNota: true });
+  log(`uscita di ${userId} (entrato da /${record.joins.at(-1).route})`);
+}
+
+// Past joins (sent/<clickId>-<userId>) → utente/ records, once.
+async function backfillMembers() {
+  if (await db().get("config/uscite-backfill", { type: "json" })) return 0;
+  const { blobs } = await db().list({ prefix: "sent/" });
+  // Read in parallel batches (hundreds of keys), then write one record per person in order.
+  const found = [];
+  const keys = blobs.map((b) => b.key).filter((k) => /^sent\/[0-9a-f]{24}-\d+$/.test(k));
+  for (let i = 0; i < keys.length; i += 25) {
+    found.push(...await Promise.all(keys.slice(i, i + 25).map(async (key) => {
+      const [, clickId, userId] = /^sent\/([0-9a-f]{24})-(\d+)$/.exec(key);
+      const [sent, click] = await Promise.all([db().get(key, { type: "json" }), db().get(`click/${clickId}`, { type: "json" })]);
+      return { userId, clickId, route: click?.route, chatId: click?.route === "entra" ? env("ENTRA_CHANNEL_ID") : "",
+        ts: sent?.ts ? Math.floor(Date.parse(sent.ts) / 1000) : undefined };
+    })));
+  }
+  found.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  const byUser = new Map();
+  for (const f of found) byUser.set(f.userId, [...(byUser.get(f.userId) ?? []), f]);
+  const users = [...byUser.values()];
+  for (let i = 0; i < users.length; i += 25) {
+    await Promise.all(users.slice(i, i + 25).map(async (list) => {
+      for (const f of list) await saveMember({ ...f, backfill: true });
+    }));
+  }
+  const n = found.length;
+  await db().setJSON("config/uscite-backfill", { ts: new Date().toISOString(), n });
+  return n;
+}
+
+// Asks Telegram whether each person not known to have left is still in the channel.
+async function checkMembers() {
+  const main = await getChannel();
+  const { blobs } = await db().list({ prefix: "utente/" });
+  let checked = 0;
+  const todo = blobs.map((b) => b.key);
+  for (let i = 0; i < todo.length; i += 20) {
+    await Promise.all(todo.slice(i, i + 20).map(async (key) => {
+      const record = await db().get(key, { type: "json" });
+      if (!record || record.stato === "uscito") return;
+      const chat = record.joins.at(-1).chat || (main ? String(main.id) : "");
+      if (!chat) return;
+      try {
+        const member = await tg("getChatMember", { chat_id: chat, user_id: Number(key.split("/")[1]) });
+        const inside = ["member", "administrator", "creator", "restricted"].includes(member.status);
+        await db().setJSON(key, inside ? { ...record, stato: "dentro" } : { ...record, stato: "uscito", uscita: record.uscita ?? null, uscitaNota: false });
+        checked++;
+      } catch (err) {
+        console.error(err);
+      }
+    }));
+  }
+  await db().setJSON("config/uscite-verifica", { ts: new Date().toISOString(), checked });
+  return checked;
+}
+
+async function uscite(req) {
+  const url = new URL(req.url);
+  if (url.searchParams.get("k") !== risposteKey()) return new Response("Not found", { status: 404 });
+  if (req.method === "POST") {
+    await backfillMembers();
+    const checked = await checkMembers();
+    log(`uscite: verificati ${checked} iscritti`);
+    return new Response(null, { status: 303, headers: { location: url.pathname + url.search, "cache-control": "no-store" } });
+  }
+  await backfillMembers();
+  const { blobs } = await db().list({ prefix: "utente/" });
+  const records = (await Promise.all(blobs.map(({ key }) => db().get(key, { type: "json" })))).filter(Boolean);
+  const verify = await db().get("config/uscite-verifica", { type: "json" });
+
+  const blank = () => ({ entrati: 0, usciti: 0, dentro: 0, verificare: 0, durate: [] });
+  const add = (d, r) => {
+    d.entrati++;
+    if (r.stato === "uscito") {
+      d.usciti++;
+      if (r.uscitaNota && r.uscita) d.durate.push(r.uscita - r.joins.at(-1).ts);
+    } else if (r.stato === "dentro") d.dentro++;
+    else d.verificare++;
+  };
+  const days = new Map(), routes = new Map(), tot = blank();
+  for (const r of records) {
+    const j = r.joins.at(-1);
+    const day = romeDay(new Date(j.ts * 1000));
+    if (!days.has(day)) days.set(day, blank());
+    if (!routes.has(j.route)) routes.set(j.route, blank());
+    add(days.get(day), r); add(routes.get(j.route), r); add(tot, r);
+  }
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+  const dur = (list) => {
+    if (!list.length) return "–";
+    const h = list.reduce((a, b) => a + b, 0) / list.length / 3600;
+    return h < 48 ? `${Math.round(h)} ore` : `${Math.round(h / 24)} giorni`;
+  };
+  const fmtDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
+  const row = (label, d, cls = "") => `<tr class="${cls}"><td>${label}</td><td>${d.entrati}</td><td>${d.usciti}<small>${pct(d.usciti, d.entrati)}</small></td><td>${d.dentro}<small>${pct(d.dentro, d.entrati)}</small></td><td>${d.verificare || "–"}</td><td>${dur(d.durate)}</td></tr>`;
+  const head = '<tr><th></th><th>Entrati</th><th>Usciti</th><th>Ancora dentro</th><th>Da verificare</th><th>Tempo medio prima di uscire</th></tr>';
+  const routeName = (r) => (r === "landing" ? "landing (/)" : `/${r}`);
+  const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Entrati e usciti</title>
+<style>body{margin:0;background:#0a0b0d;color:#f4f5f7;font-family:Inter,system-ui,-apple-system,sans-serif;padding:22px 14px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;color:#e8b84a}p{color:#9aa1ab;font-size:13px;margin:0 0 14px;line-height:1.45}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:560px;font-size:14px}
+th,td{padding:10px 8px;text-align:right;border-bottom:1px solid #23272e;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+th{color:#9aa1ab;font-weight:600;font-size:12px}small{display:block;color:#9aa1ab;font-size:11px}
+tr.tot td{font-weight:800;color:#e8b84a;border-bottom:2px solid #e8b84a}
+form{margin:18px 0 4px}button{background:#e8b84a;color:#111;border:0;border-radius:12px;padding:11px 16px;font:inherit;font-size:14px;font-weight:700}</style></head><body>
+<h1>Entrati e usciti dalle campagne</h1>
+<p>Solo persone entrate dai link di questo sito. Le uscite vengono registrate quando succedono; per gli ingressi più vecchi lo stato ("ancora dentro" o "uscito") si aggiorna con il pulsante, ma non si conosce il giorno dell'uscita.${verify ? ` Ultima verifica: ${new Date(verify.ts).toLocaleString("it-IT", { timeZone: "Europe/Rome" })}.` : ""}</p>
+<form method="post"><button type="submit">Verifica chi è ancora dentro</button></form>
+<h2>Per giorno di ingresso</h2>
+<div class="wrap"><table>${head}${records.length ? row("Totale", tot, "tot") + [...days.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([d, v]) => row(fmtDay(d), v)).join("") : '<tr><td colspan="6">Ancora nessun ingresso.</td></tr>'}</table></div>
+<h2>Per link</h2>
+<div class="wrap"><table>${head}${[...routes.entries()].sort((a, b) => b[1].entrati - a[1].entrati).map(([r, v]) => row(routeName(r), v)).join("")}</table></div>
 </body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }

@@ -482,3 +482,41 @@ test("TikTok-only project: no Meta calls; ClickButton + Subscribe to TikTok with
     for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
   }
 });
+
+test("/uscite: past joins rebuilt, live exits recorded, Telegram check for the rest", async () => {
+  const { createHash: h } = await import("node:crypto");
+  const k = h("sha256").update("risposte:TOKEN").digest("hex").slice(0, 16);
+  // an old join, from before exits were tracked
+  data.set("sent/aaaaaaaaaaaaaaaaaaaaaaaa-111", { ts: "2026-12-01T10:00:00Z" });
+  data.set("click/aaaaaaaaaaaaaaaaaaaaaaaa", { route: "vai" });
+  // a new join through the landing, then that person leaves
+  calls.length = 0;
+  await handler(new Request("https://site.test/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://site.test/canale" }) }), { ip: "1.1.1.1" });
+  const name = calls.find((c) => c.url.includes("createChatInviteLink")).body.name;
+  await hook(joinUpdate(222, name));
+  assert.equal(data.get("utente/222").stato, "dentro");
+  await hook({ chat_member: { chat: { id: -100123, type: "channel" }, date: 1796000000,
+    old_chat_member: { status: "member" }, new_chat_member: { status: "left", user: { id: 222 } } } });
+  assert.equal(data.get("utente/222").stato, "uscito");
+  // someone who never came from us leaves: ignored
+  await hook({ chat_member: { chat: { id: -100123, type: "channel" }, date: 1796000000,
+    old_chat_member: { status: "member" }, new_chat_member: { status: "left", user: { id: 999 } } } });
+  assert.equal(data.get("utente/999"), undefined);
+
+  assert.equal((await handler(new Request("https://site.test/uscite?k=no"))).status, 404);
+  const page = await (await handler(new Request(`https://site.test/uscite?k=${k}`))).text();
+  assert.equal(data.get("utente/111").stato, "da verificare");
+  assert.match(page, /\/canale/);
+  assert.match(page, /\/vai/);
+
+  // "Verifica": Telegram says 111 left
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).includes("getChatMember")
+    ? Response.json({ ok: true, result: { status: "left" } }) : realFetch(url, init);
+  const res = await handler(new Request(`https://site.test/uscite?k=${k}`, { method: "POST" }));
+  globalThis.fetch = realFetch;
+  assert.equal(res.status, 303);
+  assert.equal(data.get("utente/111").stato, "uscito");
+  const after = await (await handler(new Request(`https://site.test/uscite?k=${k}`))).text();
+  assert.match(after, /<td>\/vai<\/td><td>1<\/td><td>1<small>100%/);
+});
