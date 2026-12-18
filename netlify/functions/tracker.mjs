@@ -215,6 +215,7 @@ async function direct(req, context, route = "vai") {
     url: clean(url.toString(), 1000),
     fbp: "",
     fbc: fbclid ? `fb.1.${Date.now()}.${fbclid}` : "",
+    ttclid: clean(url.searchParams.get("ttclid") ?? "", 500),
     ip: context?.ip ?? "",
     ua: clean(req.headers.get("user-agent") ?? "", 500),
     direct: true,
@@ -233,10 +234,15 @@ async function direct(req, context, route = "vai") {
     return redirect(back); // something went wrong: show the landing instead of an error
   }
 
+  // Click event from the server: Meta (CLICK_EVENT_NAME) and/or TikTok (TIKTOK_PIXEL_ID).
   const clickEvent = env("CLICK_EVENT_NAME");
-  if (clickEvent) {
-    const sending = sendMetaEvent({ eventName: clickEvent, eventId: `click-${clickId}`, click, label: `link diretto /${route} ${clickId}` })
-      .catch((err) => console.error(err));
+  const tiktokClick = env("TIKTOK_PIXEL_ID") ? env("TIKTOK_CLICK_EVENT") || "ClickButton" : "";
+  if (clickEvent || tiktokClick) {
+    const label = `link diretto /${route} ${clickId}`;
+    const sending = Promise.allSettled([
+      clickEvent && sendMetaEvent({ eventName: clickEvent, eventId: `click-${clickId}`, click, label }),
+      tiktokClick && sendTikTokEvent({ eventName: tiktokClick, eventId: `click-${clickId}`, click, label }),
+    ]).then((results) => results.forEach((r) => r.status === "rejected" && console.error(r.reason)));
     if (context?.waitUntil) context.waitUntil(sending);
     else await sending;
   }

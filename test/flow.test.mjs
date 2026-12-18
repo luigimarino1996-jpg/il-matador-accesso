@@ -520,3 +520,30 @@ test("/uscite: past joins rebuilt, live exits recorded, Telegram check for the r
   const after = await (await handler(new Request(`https://site.test/uscite?k=${k}`))).text();
   assert.match(after, /<td>\/vai<\/td><td>1<\/td><td>1<small>100%/);
 });
+
+test("/vai on a TikTok-only project: ttclid from the ad link, ClickButton and Subscribe to TikTok", async () => {
+  const saved = { META_PIXEL_ID: process.env.META_PIXEL_ID, META_ACCESS_TOKEN: process.env.META_ACCESS_TOKEN, CLICK_EVENT_NAME: process.env.CLICK_EVENT_NAME };
+  delete process.env.META_PIXEL_ID; delete process.env.META_ACCESS_TOKEN; delete process.env.CLICK_EVENT_NAME;
+  Object.assign(process.env, { TIKTOK_PIXEL_ID: "CTEST123456789", TIKTOK_ACCESS_TOKEN: "TT_TOKEN" });
+  try {
+    calls.length = 0;
+    const res = await tap("https://site.test/vai?ttclid=E.C.P.vai", { ip: "9.9.9.9", waitUntil: () => {} });
+    assert.equal(res.headers.get("location"), "https://t.me/+abc");
+    const tt = () => calls.filter((c) => c.url.includes("business-api.tiktok.com"));
+    assert.equal(metaCalls().length, 0);
+    const name = calls.find((c) => c.url.includes("createChatInviteLink")).body.name;
+    const click = tt()[0].body.data[0];
+    assert.equal(click.event, "ClickButton");
+    assert.equal(click.event_id, `click-${name}`);
+    assert.equal(click.user.ttclid, "E.C.P.vai");
+    assert.equal(click.user.ip, "9.9.9.9");
+    calls.length = 0;
+    await hook(joinUpdate(556, name));
+    const sub = tt()[0].body.data[0];
+    assert.equal(sub.event, "Subscribe");
+    assert.equal(sub.user.ttclid, "E.C.P.vai");
+  } finally {
+    delete process.env.TIKTOK_PIXEL_ID; delete process.env.TIKTOK_ACCESS_TOKEN;
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+  }
+});
