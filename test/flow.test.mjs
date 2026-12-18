@@ -547,3 +547,25 @@ test("/vai on a TikTok-only project: ttclid from the ad link, ClickButton and Su
     for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
   }
 });
+
+test("HOME_DIRETTA: the home page posts to /vai with its own address (ttclid kept) and a fallback landing", async () => {
+  Object.assign(process.env, { TIKTOK_PIXEL_ID: "CTEST123456789", TIKTOK_ACCESS_TOKEN: "TT_TOKEN" });
+  try {
+    calls.length = 0;
+    const res = await handler(new Request("https://site.test/vai", {
+      method: "POST", headers: { "content-type": "application/json", "user-agent": "UA" },
+      body: JSON.stringify({ url: "https://site.test/?ttclid=E.C.P.home", back: "/vertex?ttclid=E.C.P.home" }),
+    }), { ip: "8.8.8.8", waitUntil: () => {} });
+    assert.equal((await res.json()).to, "https://t.me/+abc");
+    const click = calls.find((c) => c.url.includes("business-api.tiktok.com")).body.data[0];
+    assert.equal(click.user.ttclid, "E.C.P.home");
+    // A Meta preload bot gets the fallback landing, not the home page again (no loop).
+    const bot = await handler(new Request("https://site.test/vai", {
+      method: "POST", headers: { "content-type": "application/json", "user-agent": "facebookexternalhit/1.1" },
+      body: JSON.stringify({ url: "https://site.test/", back: "/vertex" }),
+    }), {});
+    assert.equal((await bot.json()).to, "https://site.test/vertex");
+  } finally {
+    delete process.env.TIKTOK_PIXEL_ID; delete process.env.TIKTOK_ACCESS_TOKEN;
+  }
+});

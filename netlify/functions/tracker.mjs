@@ -189,9 +189,12 @@ async function direct(req, context, route = "vai") {
   let url = new URL(req.url);
   try {
     const page = new URL(String(body.url ?? ""));
-    if (page.host === url.host && page.pathname === url.pathname) url = page;
+    // Also the home page, when HOME_DIRETTA=1 makes it work like /vai.
+    if (page.host === url.host && (page.pathname === url.pathname || page.pathname === "/")) url = page;
   } catch {}
-  const back = new URL("/" + url.search, req.url).toString();
+  // Where to go if there is no invite: the landing ("/"), or the one the home page asks for.
+  let back = new URL("/" + url.search, req.url).toString();
+  if (typeof body.back === "string" && /^\/[a-z0-9-]+(\?|$)/i.test(body.back)) back = new URL(body.back, req.url).toString();
   const redirect = (to) => json({ to });
 
   if (isMetaBot(req.headers.get("user-agent") ?? "")) return redirect(back);

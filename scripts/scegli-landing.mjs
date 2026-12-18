@@ -31,6 +31,26 @@ if (italy && abroad) {
     "",
   ].join("\n"));
   console.log(`Landing per paese: Italia → ${italy}, estero → ${abroad}`);
+} else if (process.env.HOME_DIRETTA === "1") {
+  // HOME_DIRETTA=1: the home page goes straight to Telegram, like /vai (same tracking).
+  // The landing (LANDING) stays reachable at its own address and is shown if anything fails.
+  const name = process.env.LANDING || "classica";
+  let fallback = `/${name}`;
+  if (!existsSync(`public/${name}.html`)) {
+    copyFileSync(source(name), "public/landing.html");
+    fallback = "/landing";
+  }
+  writeFileSync("public/index.html", `<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Telegram</title><style>html,body{margin:0;background:#fff}</style></head><body><script>
+(function(){var back=${JSON.stringify(fallback)}+location.search;
+fetch("/vai",{method:"POST",headers:{"content-type":"application/json"},
+body:JSON.stringify({url:location.href,back:back}),cache:"no-store"})
+.then(function(r){return r.json()}).then(function(d){location.replace(d&&d.to?d.to:back)})
+.catch(function(){location.replace(back)});})();
+</script></body></html>
+`);
+  console.log(`Home diretta su Telegram; se qualcosa va storto: ${fallback} (${name})`);
 } else {
   const name = process.env.LANDING || "classica";
   copyFileSync(source(name), "public/index.html");
